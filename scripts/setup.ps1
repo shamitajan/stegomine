@@ -13,7 +13,7 @@ if (Get-Command py -ErrorAction SilentlyContinue) {
 } else {
     Invoke-Step { python -m venv backend\.venv }
 }
-Invoke-Step { backend\.venv\Scripts\python.exe -m pip install --quiet --editable 'backend[dev]' }
+Invoke-Step { .\backend\.venv\Scripts\python.exe -m pip install --quiet --editable 'backend[dev]' }
 Invoke-Step { npm.cmd --prefix frontend ci }
 Invoke-Step { npm.cmd --prefix frontend run build }
 Write-Host 'Ready. Start STEGOMINE with scripts\start.ps1'

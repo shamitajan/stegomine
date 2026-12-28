@@ -202,7 +202,8 @@ STYLE = """
 :root{color-scheme:light}*{box-sizing:border-box}
 body{margin:0 auto;padding:40px 24px;max-width:900px;color:#1a1d1f;background:#fff;
 font:14px/1.5 system-ui,sans-serif}
-h1{font-size:26px;margin:0}h2{font-size:18px;margin:36px 0 10px}h3{font-size:14px;margin:20px 0 6px}.finding h3{margin:0}
+h1{font-size:26px;margin:0}h2{font-size:18px;margin:36px 0 10px}
+h3{font-size:14px;margin:20px 0 6px}.finding h3{margin:0}
 .sub,figcaption,dt{color:#555c62}.notice{border:1px solid #b98425;background:#fdf6e8;
 padding:12px 16px;border-radius:4px;margin:20px 0}
 dl{display:grid;grid-template-columns:200px minmax(0,1fr);gap:4px 16px;margin:0}

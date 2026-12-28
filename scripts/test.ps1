@@ -9,9 +9,9 @@ function Invoke-Step([scriptblock] $Step) {
 
 Push-Location backend
 try {
-    Invoke-Step { .venv\Scripts\python.exe -m ruff check . }
-    Invoke-Step { .venv\Scripts\python.exe -m ruff format --check . }
-    Invoke-Step { .venv\Scripts\python.exe -m pytest -q }
+    Invoke-Step { .\.venv\Scripts\python.exe -m ruff check . }
+    Invoke-Step { .\.venv\Scripts\python.exe -m ruff format --check . }
+    Invoke-Step { .\.venv\Scripts\python.exe -m pytest -q }
 } finally {
     Pop-Location
 }
