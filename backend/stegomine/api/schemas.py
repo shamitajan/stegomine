@@ -5,15 +5,23 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
+from ..analysis.analyze import Analysis
+from ..analysis.findings import NOTICE, Level
 from ..forensics.compare import Comparison
 from ..stego.container import Header
-from ..stego.engine import EmbedSettings
+from ..stego.engine import Detection, EmbedSettings
 from .store import EmbedRecord, StoredImage
 
 Placement = Literal["sequential", "scattered"]
 PayloadKind = Literal["text", "file"]
+
+
+class Out(BaseModel):
+    """A response read directly from an engine result with the same field names."""
+
+    model_config = ConfigDict(from_attributes=True)
 
 
 class SettingsOut(BaseModel):
@@ -27,18 +35,28 @@ class SettingsOut(BaseModel):
         return cls(channels=settings.channels, bits=settings.bits, placement=placement)
 
 
-class QualityOut(BaseModel):
+class RegionOut(Out):
+    left: int
+    top: int
+    width: int
+    height: int
+
+
+class ComparisonOut(Out):
     mse: float
     psnr: float | None = Field(description="Decibels. Null when the images are identical.")
+    ssim: float | None = Field(description="Null when an image side is under 11 pixels.")
     identical: bool
     changed_pixels: int
     changed_samples: int
     total_pixels: int
     max_difference: int
+    changed_region: RegionOut | None
+    changed_bits: dict[str, list[int]] = Field(description="Changed pixels in bits 0 to 7.")
 
     @classmethod
-    def of(cls, comparison: Comparison) -> QualityOut:
-        return cls(**vars(comparison))
+    def of(cls, comparison: Comparison) -> ComparisonOut:
+        return cls.model_validate(comparison)
 
 
 class EmbedOut(BaseModel):
@@ -48,7 +66,7 @@ class EmbedOut(BaseModel):
     payload_type: PayloadKind
     payload_bytes: int
     capacity_bytes: int
-    quality: QualityOut
+    quality: ComparisonOut
 
     @classmethod
     def of(cls, record: EmbedRecord) -> EmbedOut:
@@ -59,7 +77,7 @@ class EmbedOut(BaseModel):
             payload_type=record.payload_type,
             payload_bytes=record.payload_bytes,
             capacity_bytes=record.capacity_bytes,
-            quality=QualityOut.of(record.quality),
+            quality=ComparisonOut.of(record.quality),
         )
 
 
@@ -133,8 +151,119 @@ class DetectedOut(BaseModel):
 
 
 class DetectionOut(BaseModel):
-    status: Literal["found", "damaged", "none"]
+    status: Literal["found", "damaged", "unsupported", "none"]
     payloads: list[DetectedOut]
+
+    @classmethod
+    def of(cls, found: Detection) -> DetectionOut:
+        if found.headers:
+            status = "found"
+        elif found.unsupported_version is not None:
+            status = "unsupported"
+        else:
+            status = "damaged" if found.damaged else "none"
+        payloads = [DetectedOut.of(i, header) for i, header in enumerate(found.headers)]
+        return cls(status=status, payloads=payloads)
+
+
+class ChiPointOut(Out):
+    portion: float
+    p_value: float | None
+
+
+class PlaneOut(Out):
+    plane: int
+    ones: float
+    transitions: float | None
+    entropy: float
+
+
+class ChannelOut(Out):
+    channel: Literal["R", "G", "B"]
+    histogram: list[int]
+    minimum: int
+    maximum: int
+    mean: float
+    deviation: float
+    distinct_values: int
+    entropy: float
+    planes: list[PlaneOut]
+    chi_square: list[ChiPointOut]
+    sample_pair_estimate: float | None
+
+
+class ChunkOut(Out):
+    kind: str
+    description: str | None
+    count: int
+    total_bytes: int
+
+
+class EntryOut(Out):
+    source: str
+    name: str
+    value: str
+    truncated: bool
+
+
+class TrailingOut(Out):
+    length: int
+    recognized_as: str | None
+    preview_hex: str
+
+
+class MetadataOut(Out):
+    chunks: list[ChunkOut]
+    entries: list[EntryOut]
+    entries_omitted: int
+    trailing: TrailingOut | None
+
+
+class FindingOut(Out):
+    id: str
+    level: Level
+    title: str
+    measured: str
+    rule: str
+    meaning: str
+    innocent_explanation: str
+
+
+class AnalysisOut(BaseModel):
+    notice: str
+    findings: list[FindingOut]
+    channels: list[ChannelOut]
+    metadata: MetadataOut
+    detection: DetectionOut
+
+    @classmethod
+    def of(cls, analysis: Analysis) -> AnalysisOut:
+        return cls(
+            notice=NOTICE,
+            findings=[FindingOut.model_validate(item) for item in analysis.findings],
+            channels=[ChannelOut.model_validate(item) for item in analysis.channels],
+            metadata=MetadataOut.model_validate(analysis.metadata),
+            detection=DetectionOut.of(analysis.detection),
+        )
+
+
+class CompareIn(BaseModel):
+    original_id: str = Field(max_length=64)
+    suspect_id: str = Field(max_length=64)
+
+
+class PixelsOut(BaseModel):
+    left: int
+    top: int
+    width: int
+    height: int
+    rows: list[list[list[int]]] = Field(description="Red, green and blue for each pixel.")
+
+
+class ReportIn(BaseModel):
+    image_id: str = Field(max_length=64)
+    original_id: str | None = Field(default=None, max_length=64)
+    format: Literal["html", "json"] = "html"
 
 
 class ExtractIn(BaseModel):

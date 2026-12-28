@@ -5,21 +5,25 @@ from __future__ import annotations
 import base64
 import hashlib
 import threading
-from typing import Annotated
+from typing import Annotated, Literal
 from urllib.parse import quote
 
-from fastapi import APIRouter, Depends, File, Form, Request, Response, UploadFile
+import numpy as np
+from fastapi import APIRouter, Depends, File, Form, Query, Request, Response, UploadFile
 
 from .. import __version__, config
+from ..analysis.analyze import Analysis, analyze
+from ..core import views
 from ..core.filenames import safe_filename
 from ..core.image import encode_png, load_png
 from ..errors import StegomineError
-from ..forensics.compare import compare
+from ..forensics import report
+from ..forensics.compare import Comparison, check_same_size, compare
 from ..stego import engine
 from ..stego.container import Payload, PayloadType
 from ..stego.engine import EmbedSettings
 from . import schemas
-from .store import EmbedRecord, ImageStore
+from .store import EmbedRecord, ImageStore, StoredImage
 
 router = APIRouter(prefix="/api/v1")
 
@@ -170,16 +174,111 @@ def embed_payload(
         quality=quality,
     )
     stem = source.filename.rsplit(".", 1)[0]
-    return schemas.ImageOut.of(store.add(safe_filename(f"{stem}-stego.png"), result, record))
+    stored = store.add(safe_filename(f"{stem}-stego.png"), result, record)
+    stored.result(("comparison", source.id), lambda: quality)
+    return schemas.ImageOut.of(stored)
 
 
 @router.post("/images/{image_id}/detect")
 def detect_payload(store: Store, image_id: str) -> schemas.DetectionOut:
-    found = engine.detect(store.get(image_id).image.rgb)
-    status = "found" if found.headers else "damaged" if found.damaged else "none"
-    return schemas.DetectionOut(
-        status=status,
-        payloads=[schemas.DetectedOut.of(i, header) for i, header in enumerate(found.headers)],
+    return schemas.DetectionOut.of(engine.detect(store.get(image_id).image.rgb))
+
+
+def _analysis(item: StoredImage) -> Analysis:
+    with _heavy:
+        return item.result("analysis", lambda: analyze(item.image))
+
+
+def _comparison(original: StoredImage, suspect: StoredImage) -> Comparison:
+    with _heavy:
+        return suspect.result(
+            ("comparison", original.id), lambda: compare(original.image.rgb, suspect.image.rgb)
+        )
+
+
+def _view(pixels: np.ndarray) -> Response:
+    # A view never changes for the same image, so the browser may keep it for the session.
+    return Response(
+        views.to_png(pixels),
+        media_type="image/png",
+        headers={"cache-control": "private, max-age=3600"},
+    )
+
+
+@router.post("/images/{image_id}/analyze")
+def analyze_image(store: Store, image_id: str) -> schemas.AnalysisOut:
+    return schemas.AnalysisOut.of(_analysis(store.get(image_id)))
+
+
+@router.get("/images/{image_id}/view")
+def view_image(
+    store: Store, image_id: str, channel: str = "RGB", plane: int | None = None
+) -> Response:
+    rgb = store.get(image_id).image.rgb
+    with _heavy:
+        return _view(views.layer(rgb, channel, plane))
+
+
+@router.get("/images/{image_id}/pixels")
+def get_pixels(
+    store: Store,
+    image_id: str,
+    left: Annotated[int, Query(ge=0)],
+    top: Annotated[int, Query(ge=0)],
+    size: Annotated[int, Query(ge=1, le=64)] = 32,
+) -> schemas.PixelsOut:
+    image = store.get(image_id).image
+    if left >= image.width or top >= image.height:
+        raise StegomineError("outside_image", "That position is outside the image.", 422)
+    block = image.rgb[top : top + size, left : left + size]
+    return schemas.PixelsOut(
+        left=left, top=top, width=block.shape[1], height=block.shape[0], rows=block.tolist()
+    )
+
+
+@router.post("/compare")
+def compare_images(store: Store, options: schemas.CompareIn) -> schemas.ComparisonOut:
+    original, suspect = store.get(options.original_id), store.get(options.suspect_id)
+    return schemas.ComparisonOut.of(_comparison(original, suspect))
+
+
+@router.get("/compare/view")
+def view_difference(
+    store: Store,
+    original_id: str,
+    suspect_id: str,
+    mode: Literal["changed", "amplified"] = "changed",
+) -> Response:
+    original, suspect = store.get(original_id), store.get(suspect_id)
+    first, second = original.image.rgb, suspect.image.rgb
+    check_same_size(first, second)
+    if mode == "changed":
+        with _heavy:
+            return _view(views.changed_pixels(first, second))
+    factor = views.amplification(_comparison(original, suspect).max_difference)
+    with _heavy:
+        return _view(views.amplified_difference(first, second, factor))
+
+
+@router.post("/reports")
+def create_report(store: Store, options: schemas.ReportIn) -> Response:
+    suspect = store.get(options.image_id)
+    original = store.get(options.original_id) if options.original_id else None
+    data = report.collect(
+        suspect.filename,
+        suspect.image,
+        _analysis(suspect),
+        original=(original.filename, original.image) if original else None,
+        comparison=_comparison(original, suspect) if original else None,
+    )
+    stem = suspect.filename.rsplit(".", 1)[0]
+    name = quote(safe_filename(f"{stem}-report.{options.format}"), safe="")
+    with _heavy:
+        content = report.to_json(data) if options.format == "json" else report.to_html(data)
+    return Response(
+        content,
+        media_type="application/json" if options.format == "json" else "text/html",
+        headers={"content-disposition": f"attachment; filename*=UTF-8''{name}"},
     )
 
 

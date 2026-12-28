@@ -2,7 +2,10 @@ import base64
 import hashlib
 import io
 import logging
+import mimetypes
+import struct
 import tempfile
+import zlib
 
 import numpy as np
 import pytest
@@ -15,6 +18,8 @@ from stegomine.api import routes
 from stegomine.api.app import create_app
 from stegomine.api.store import ImageStore
 from stegomine.core.image import load_png
+from stegomine.stego import container, lsb
+from stegomine.stego.container import PayloadType
 
 API = "/api/v1"
 
@@ -356,3 +361,123 @@ def test_store_expiry_and_eviction(monkeypatch):
     d = store.add("d", image)
     assert [item.id for item in store.list()] == [d.id]
     assert b.id != c.id
+
+
+def test_payload_from_another_version_can_still_be_examined(client):
+    pixels = noise(200, 150)
+    raw = bytearray(container.Header(PayloadType.TEXT, 7, 1, False, False, 5).pack())
+    raw[4] = 2
+    raw[60:] = struct.pack(">I", zlib.crc32(raw[:60]))
+    lsb.write(pixels.reshape(-1), bytes(raw), 1, lsb.Placement(0, 512, None))
+    image = upload(client, png_bytes(pixels)).json()["id"]
+    detected = client.post(f"{API}/images/{image}/detect")
+    assert detected.json() == {"status": "unsupported", "payloads": []}
+    assert_error(client.post(f"{API}/images/{image}/extract", json={}), 422, "unsupported_version")
+
+
+def test_analysis(client, image_id, original, monkeypatch):
+    calls = []
+    real = routes.analyze
+    monkeypatch.setattr(routes, "analyze", lambda image: calls.append(1) or real(image))
+    body = client.post(f"{API}/images/{image_id}/analyze").json()
+    pixels = load_png(original).rgb
+    assert "not proof" in body["notice"]
+    assert (
+        body["channels"][0]["histogram"]
+        == np.bincount(pixels[:, :, 0].ravel(), minlength=256).tolist()
+    )
+    assert len(body["channels"][2]["planes"]) == 8
+    assert body["detection"]["status"] == "none"
+    assert [chunk["kind"] for chunk in body["metadata"]["chunks"]] == ["IHDR", "IDAT", "IEND"]
+    # A report reuses the analysis the workspace already showed.
+    client.post(f"{API}/reports", json={"image_id": image_id})
+    assert client.post(f"{API}/images/{image_id}/analyze").json() == body
+    assert calls == [1]
+
+
+def pixels_of(response):
+    assert response.status_code == 200, response.text
+    assert response.headers["content-type"] == "image/png"
+    return np.asarray(Image.open(io.BytesIO(response.content)))
+
+
+def test_views(client, image_id, original):
+    pixels = load_png(original).rgb
+    url = f"{API}/images/{image_id}/view"
+    assert np.array_equal(pixels_of(client.get(url)), pixels)
+    plane = pixels_of(client.get(url, params={"channel": "B", "plane": 3}))
+    assert np.array_equal(plane, (pixels[:, :, 2] >> 3 & 1) * 255)
+    assert_error(client.get(url, params={"channel": "Q"}), 422, "invalid_channels")
+    assert_error(client.get(url, params={"plane": 8}), 422, "invalid_plane")
+    assert client.get(url, params={"plane": "x"}).status_code == 422
+
+
+def test_pixel_values(client, image_id, original):
+    pixels = load_png(original).rgb
+    url = f"{API}/images/{image_id}/pixels"
+    body = client.get(url, params={"left": 190, "top": 10, "size": 16}).json()
+    assert (body["width"], body["height"]) == (10, 16)
+    assert body["rows"] == pixels[10:26, 190:206].tolist()
+    assert_error(client.get(url, params={"left": 200, "top": 0}), 422, "outside_image")
+    for bad in ({"left": -1, "top": 0}, {"left": 0, "top": 0, "size": 65}, {"left": 0}):
+        assert client.get(url, params=bad).status_code == 422
+
+
+def test_comparison(client, image_id):
+    stego = hide(client, image_id, text="x" * 500, bits="2").json()
+    pair = {"original_id": image_id, "suspect_id": stego["id"]}
+    body = client.post(f"{API}/compare", json=pair).json()
+    assert body == stego["embed"]["quality"]
+    assert body["ssim"] < 1
+    assert sum(body["changed_bits"]["R"][2:]) == 0
+    marked = pixels_of(client.get(f"{API}/compare/view", params=pair))
+    assert (marked == [255, 170, 40]).all(axis=2).sum() == body["changed_pixels"]
+    amplified = pixels_of(client.get(f"{API}/compare/view", params={**pair, "mode": "amplified"}))
+    assert amplified.max() == 255
+    assert client.get(f"{API}/compare/view", params={**pair, "mode": "x"}).status_code == 422
+
+
+def test_different_sizes_cannot_be_compared(client, image_id):
+    other = upload(client, png_bytes(noise(20, 20))).json()["id"]
+    pair = {"original_id": image_id, "suspect_id": other}
+    assert_error(client.post(f"{API}/compare", json=pair), 422, "size_mismatch")
+    for mode in ("changed", "amplified"):
+        view = client.get(f"{API}/compare/view", params={**pair, "mode": mode})
+        assert_error(view, 422, "size_mismatch")
+    report = {"image_id": other, "original_id": image_id}
+    assert_error(client.post(f"{API}/reports", json=report), 422, "size_mismatch")
+
+
+@pytest.mark.parametrize(("kind", "media"), [("html", "text/html"), ("json", "application/json")])
+def test_report_download(client, image_id, kind, media):
+    stego = hide(client, image_id, text="a private note").json()
+    response = client.post(
+        f"{API}/reports",
+        json={"image_id": stego["id"], "original_id": image_id, "format": kind},
+    )
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith(media)
+    assert response.headers["content-disposition"].startswith("attachment")
+    assert response.headers["content-disposition"].endswith(f"cover-stego-report.{kind}")
+    assert response.headers["cache-control"] == "no-store"
+    assert stego["sha256"] in response.text
+    assert "a private note" not in response.text
+
+
+def test_analysis_routes_with_missing_images(client, image_id):
+    assert_error(client.post(f"{API}/images/nope/analyze"), 404, "image_not_found")
+    assert_error(client.get(f"{API}/images/nope/view"), 404, "image_not_found")
+    assert_error(client.post(f"{API}/reports", json={"image_id": "nope"}), 404, "image_not_found")
+    pair = {"original_id": image_id, "suspect_id": "nope"}
+    assert_error(client.post(f"{API}/compare", json=pair), 404, "image_not_found")
+
+
+def test_scripts_keep_their_type_when_the_system_registry_is_wrong(tmp_path):
+    mimetypes.add_type("text/plain", ".js")
+    assets = tmp_path / "dist" / "assets"
+    assets.mkdir(parents=True)
+    (tmp_path / "dist" / "index.html").write_text("app")
+    (assets / "app.js").write_text("1")
+    client = TestClient(create_app(tmp_path / "dist"), base_url="http://127.0.0.1:8000")
+    response = client.get("/assets/app.js")
+    assert response.headers["content-type"].startswith("text/javascript")

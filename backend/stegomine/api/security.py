@@ -57,7 +57,8 @@ class LocalOnlyMiddleware:
             if message["type"] == "http.response.start":
                 started = True
                 message = {**message, "headers": [*message["headers"], *RESPONSE_HEADERS]}
-                if scope["path"].startswith("/api/"):
+                names = {name for name, _ in message["headers"]}
+                if scope["path"].startswith("/api/") and b"cache-control" not in names:
                     message["headers"].append((b"cache-control", b"no-store"))
             await send(message)
 

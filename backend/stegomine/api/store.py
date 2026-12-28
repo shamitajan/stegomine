@@ -9,6 +9,7 @@ from collections import OrderedDict
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from typing import Any
 
 from .. import config
 from ..core.image import LoadedImage
@@ -37,6 +38,15 @@ class StoredImage:
     image: LoadedImage
     embed: EmbedRecord | None = None
     created_at: datetime = field(default_factory=lambda: datetime.now(UTC))
+    _results: dict[Any, Any] = field(default_factory=dict, repr=False, compare=False)
+    _lock: threading.Lock = field(default_factory=threading.Lock, repr=False, compare=False)
+
+    def result(self, key: Any, calculate: Callable[[], Any]) -> Any:
+        """Calculate once and reuse, so the workspace and reports show the same figures."""
+        with self._lock:
+            if key not in self._results:
+                self._results[key] = calculate()
+            return self._results[key]
 
 
 class ImageStore:

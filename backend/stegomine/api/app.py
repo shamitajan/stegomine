@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import mimetypes
 from pathlib import Path
 
 from fastapi import FastAPI, Request
@@ -46,9 +47,21 @@ async def _http_error(_: Request, error: HTTPException) -> JSONResponse:
     return _error(error.status_code, code, "The request could not be handled.")
 
 
+# Windows can map these to the wrong type in its registry, and browsers then refuse them.
+ASSET_TYPES = {
+    ".js": "text/javascript",
+    ".css": "text/css",
+    ".svg": "image/svg+xml",
+    ".woff2": "font/woff2",
+}
+
+
 def create_app(frontend: Path = FRONTEND_BUILD) -> FastAPI:
     # Keep uploads in memory: by default, parts above 1 MB are written to temporary files.
     MultiPartParser.spool_max_size = config.MAX_REQUEST_BYTES + 1
+
+    for extension, media_type in ASSET_TYPES.items():
+        mimetypes.add_type(media_type, extension)
 
     app = FastAPI(title="STEGOMINE", version=__version__, docs_url=None, redoc_url=None)
     app.state.store = ImageStore()
