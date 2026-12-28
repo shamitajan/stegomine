@@ -17,6 +17,10 @@ MAX_CHUNKS = 50_000
 # The only chunks that decide pixel values.
 PICTURE_CHUNKS = ("IHDR", "PLTE", "tRNS", "IDAT", "IEND")
 
+# A decoder would follow a second header, which could announce a far larger image than the
+# one that was checked against the limits.
+SINGLE_CHUNKS = (b"IHDR", b"PLTE", b"tRNS")
+
 # Chunks that change how colors are displayed. They are copied to generated images so
 # that the output looks the same as the original. Other metadata is not copied.
 DISPLAY_CHUNKS = (b"cHRM", b"gAMA", b"iCCP", b"sRGB", b"pHYs")
@@ -61,6 +65,7 @@ def parse_structure(data: bytes) -> PngStructure:
     chunks: list[Chunk] = []
     display: list[bytes] = []
     has_pixels = False
+    seen: set[bytes] = set()
 
     while True:
         if position + 12 > len(data):
@@ -78,11 +83,14 @@ def parse_structure(data: bytes) -> PngStructure:
             if kind != b"IHDR" or length != 13:
                 raise _invalid("The PNG header is missing.")
             header = struct.unpack_from(">IIBBBBB", data, position + 8)
+        elif kind in SINGLE_CHUNKS and kind in seen:
+            raise _invalid("The PNG file repeats a section that may appear only once.")
         elif kind == b"acTL":
             raise StegomineError("unsupported_png", "Animated PNG images are not supported.", 415)
         elif kind == b"IDAT":
             has_pixels = True
 
+        seen.add(kind)
         chunks.append(Chunk(kind.decode("latin-1"), position + 8, length))
         if len(chunks) > MAX_CHUNKS:
             raise _invalid("The PNG file has too many chunks.")

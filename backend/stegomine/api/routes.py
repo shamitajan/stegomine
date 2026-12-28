@@ -210,12 +210,7 @@ def _comparison(original: StoredImage, suspect: StoredImage) -> Comparison:
 
 
 def _view(pixels: np.ndarray) -> Response:
-    # A view never changes for the same image, so the browser may keep it for the session.
-    return Response(
-        views.to_png(pixels),
-        media_type="image/png",
-        headers={"cache-control": "private, max-age=3600"},
-    )
+    return Response(views.to_png(pixels), media_type="image/png")
 
 
 @router.post("/images/{image_id}/analyze")

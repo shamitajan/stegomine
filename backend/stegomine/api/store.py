@@ -90,6 +90,10 @@ class ImageStore:
             items = [item for item, _ in self._items.values()]
         return sorted(items, key=lambda item: item.created_at, reverse=True)
 
+    def drop_expired(self) -> None:
+        with self._lock:
+            self._drop_expired()
+
     def _over_limit(self) -> bool:
         used = sum(item.image.memory_bytes for item, _ in self._items.values())
         return len(self._items) > config.MAX_STORED_IMAGES or used > config.MAX_STORE_BYTES

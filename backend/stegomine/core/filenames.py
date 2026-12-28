@@ -6,7 +6,7 @@ import unicodedata
 
 MAX_NAME_BYTES = 200
 _WINDOWS_RESERVED = {"CON", "PRN", "AUX", "NUL"} | {
-    f"{device}{number}" for device in ("COM", "LPT") for number in range(1, 10)
+    f"{device}{number}" for device in ("COM", "LPT") for number in "123456789¹²³"
 }
 
 

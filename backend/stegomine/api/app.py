@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import asyncio
 import mimetypes
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager, suppress
 from pathlib import Path
 
 from fastapi import FastAPI, Request
@@ -56,6 +59,24 @@ ASSET_TYPES = {
 }
 
 
+@asynccontextmanager
+async def _cleanup(app: FastAPI) -> AsyncIterator[None]:
+    """Remove expired images even when nobody is using the application."""
+
+    async def sweep() -> None:
+        while True:
+            await asyncio.sleep(config.CLEANUP_SECONDS)
+            app.state.store.drop_expired()
+
+    task = asyncio.create_task(sweep())
+    try:
+        yield
+    finally:
+        task.cancel()
+        with suppress(asyncio.CancelledError):
+            await task
+
+
 def create_app(frontend: Path = FRONTEND_BUILD) -> FastAPI:
     # Keep uploads in memory: by default, parts above 1 MB are written to temporary files.
     MultiPartParser.spool_max_size = config.MAX_REQUEST_BYTES + 1
@@ -63,7 +84,9 @@ def create_app(frontend: Path = FRONTEND_BUILD) -> FastAPI:
     for extension, media_type in ASSET_TYPES.items():
         mimetypes.add_type(media_type, extension)
 
-    app = FastAPI(title="STEGOMINE", version=__version__, docs_url=None, redoc_url=None)
+    app = FastAPI(
+        title="STEGOMINE", version=__version__, docs_url=None, redoc_url=None, lifespan=_cleanup
+    )
     app.state.store = ImageStore()
     app.add_exception_handler(StegomineError, _known_error)
     app.add_exception_handler(RequestValidationError, _invalid_request)

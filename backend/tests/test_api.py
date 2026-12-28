@@ -5,6 +5,7 @@ import logging
 import mimetypes
 import struct
 import tempfile
+import time
 import zlib
 
 import numpy as np
@@ -506,3 +507,22 @@ def test_scripts_keep_their_type_when_the_system_registry_is_wrong(tmp_path):
     client = TestClient(create_app(tmp_path / "dist"), base_url="http://127.0.0.1:8000")
     response = client.get("/assets/app.js")
     assert response.headers["content-type"].startswith("text/javascript")
+
+
+def test_private_images_stay_out_of_the_browser_cache(client, image_id):
+    for path in ("view?plane=0", "file", "pixels?left=0&top=0"):
+        response = client.get(f"{API}/images/{image_id}/{path}")
+        assert response.headers["cache-control"] == "no-store"
+
+
+def test_expired_images_are_removed_without_any_request(app, original, monkeypatch):
+    monkeypatch.setattr(config, "CLEANUP_SECONDS", 0.01)
+    monkeypatch.setattr(config, "IMAGE_TTL_SECONDS", 0.05)
+    store = app.state.store
+    with TestClient(app, base_url="http://127.0.0.1:8000"):
+        store.add("a.png", load_png(original))
+        assert len(store._items) == 1
+        deadline = time.monotonic() + 5
+        while store._items and time.monotonic() < deadline:
+            time.sleep(0.02)
+        assert not store._items

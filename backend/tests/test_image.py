@@ -1,9 +1,14 @@
+import random
+import struct
+import zlib
+
 import numpy as np
 import pytest
 from conftest import chunk, noise, png_bytes, raw_png, with_chunks
 from PIL import Image
 
 from stegomine import config
+from stegomine.analysis.metadata import inspect
 from stegomine.core.filenames import safe_filename
 from stegomine.core.image import encode_png, load_png
 from stegomine.errors import StegomineError
@@ -136,3 +141,47 @@ def test_damaged_metadata_does_not_stop_the_picture_from_opening():
     image = load_png(png)
     assert np.array_equal(image.rgb, pixels)
     assert image.data == png
+
+
+@pytest.mark.parametrize("kind", [b"IHDR", b"PLTE", b"tRNS"])
+def test_second_header_cannot_bypass_the_size_limit(kind, monkeypatch):
+    # The decoder would follow the second header, which here announces 88 megapixels.
+    monkeypatch.setattr(Image, "open", lambda *_, **__: pytest.fail("the decoder ran"))
+    huge = struct.pack(">IIBBBBB", 9400, 9400, 8, 2, 0, 0, 0)
+    first = [] if kind == b"IHDR" else [(kind, b"\0\0\0")]
+    png = with_chunks(png_bytes(noise()), *first, (kind, huge if kind == b"IHDR" else b"\0\0\0"))
+    with pytest.raises(StegomineError) as error:
+        load_png(png)
+    assert error.value.code == "invalid_png"
+
+
+def test_mutated_files_never_cause_unexpected_errors():
+    """Change valid files at random, with correct checksums so the damage reaches the decoder."""
+    source = random.Random(8)
+    base = with_chunks(
+        png_bytes(noise(20, 12)), (b"tEXt", b"a\0b"), (b"zTXt", b"a\0\0" + zlib.compress(b"hi"))
+    )
+    opened = 0
+    for _ in range(1500):
+        position, parts = 8, []
+        while position < len(base):
+            length = struct.unpack_from(">I", base, position)[0]
+            kind = base[position + 4 : position + 8]
+            parts.append([kind, bytearray(base[position + 8 : position + 8 + length])])
+            position += 12 + length
+        target = source.choice(parts)
+        action = source.randrange(4)
+        if action == 0 and target[1]:
+            target[1][source.randrange(len(target[1]))] = source.randrange(256)
+        elif action == 1:
+            target[1] = target[1][: source.randrange(len(target[1]) + 1)]
+        elif action == 2:
+            parts.remove(target)
+        else:
+            parts.insert(source.randrange(len(parts)), target)
+        try:
+            inspect(load_png(base[:8] + b"".join(chunk(k, bytes(v)) for k, v in parts)))
+            opened += 1
+        except StegomineError:
+            pass
+    assert 100 < opened < 1500

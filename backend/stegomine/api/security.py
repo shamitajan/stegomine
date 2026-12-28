@@ -18,9 +18,10 @@ RESPONSE_HEADERS = [
     (b"x-frame-options", b"DENY"),
     (b"referrer-policy", b"no-referrer"),
     (b"cross-origin-resource-policy", b"same-origin"),
+    (b"cross-origin-opener-policy", b"same-origin"),
     (
         b"content-security-policy",
-        b"default-src 'self'; img-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; "
+        b"default-src 'self'; img-src 'self' blob: data:; style-src 'self'; "
         b"object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
     ),
 ]
@@ -57,8 +58,8 @@ class LocalOnlyMiddleware:
             if message["type"] == "http.response.start":
                 started = True
                 message = {**message, "headers": [*message["headers"], *RESPONSE_HEADERS]}
-                names = {name for name, _ in message["headers"]}
-                if scope["path"].startswith("/api/") and b"cache-control" not in names:
+                # Without this, the browser could keep private images in its disk cache.
+                if scope["path"].startswith("/api/"):
                     message["headers"].append((b"cache-control", b"no-store"))
             await send(message)
 
