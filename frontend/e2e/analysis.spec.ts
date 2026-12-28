@@ -1,0 +1,236 @@
+import { expect, test, type Page } from '@playwright/test'
+import { createHash } from 'node:crypto'
+import { choose, cover, evidence, openOriginal, saveDownload, watchPage } from './helpers'
+import { chunk, samplePng } from './png'
+
+watchPage()
+
+const suspectInput = (page: Page) => page.getByLabel('Stego or suspected image')
+const openSuspect = async (page: Page, file: typeof cover) => {
+  await suspectInput(page).setInputFiles(file)
+  await expect(evidence(page).getByText(file.name)).toBeVisible()
+}
+const analyze = async (page: Page) => {
+  await choose(page, 'Analyze')
+  await page.getByRole('button', { name: 'Analyze image' }).click()
+  await expect(page.getByRole('heading', { name: 'Findings' })).toBeVisible()
+}
+const hideFile = async (page: Page, size: number) => {
+  let state = 1
+  const data = Buffer.from(Array.from({ length: size }, () => (state = (state * 48271) % 2147483647) % 256))
+  await choose(page, 'File')
+  await page.getByLabel('File to hide').setInputFiles({ name: 'plan.bin', mimeType: 'application/octet-stream', buffer: data })
+  await page.getByRole('checkbox', { name: /Encrypt with a password/ }).uncheck()
+  await page.getByRole('button', { name: 'Hide payload' }).click()
+  await expect(page.getByRole('link', { name: 'Download stego image' })).toBeVisible()
+}
+
+/** Pixels of a displayed picture at full size, once it has finished loading. */
+async function shownPixels(page: Page, alt: string | RegExp): Promise<number[]> {
+  const picture = page.getByAltText(alt)
+  await expect(picture).toHaveAttribute('aria-busy', 'false')
+  const encoded = await picture.evaluate((image: HTMLImageElement) => {
+    const canvas = document.createElement('canvas')
+    canvas.width = image.naturalWidth
+    canvas.height = image.naturalHeight
+    const context = canvas.getContext('2d')!
+    context.drawImage(image, 0, 0)
+    const { data } = context.getImageData(0, 0, canvas.width, canvas.height)
+    let text = ''
+    for (let i = 0; i < data.length; i += 8192) text += String.fromCharCode(...data.subarray(i, i + 8192))
+    return btoa(text)
+  })
+  return [...Buffer.from(encoded, 'base64')]
+}
+
+test('bit planes and channels show the real bits of the open image', async ({ page }) => {
+  await openOriginal(page)
+  const picture = 'Original: valley.png'
+  const full = await shownPixels(page, picture)
+  const mismatches = (shown: number[], expected: (index: number) => number) =>
+    shown.reduce((bad, value, index) => bad + (index % 4 < 3 && value !== expected(index) ? 1 : 0), 0)
+
+  await choose(page, 'Bit 0')
+  await expect(page.getByText(/^Bit 0 of every channel\./)).toBeVisible()
+  expect(mismatches(await shownPixels(page, picture), (i) => (full[i]! & 1) * 255)).toBe(0)
+
+  await choose(page, 'Green channel')
+  await choose(page, 'Bit 5')
+  await expect(page.getByText(/^Bit 5 of the green channel\. White is 1 and black is 0\./)).toBeVisible()
+  const green = (i: number) => full[i - (i % 4) + 1]!
+  expect(mismatches(await shownPixels(page, picture), (i) => ((green(i) >> 5) & 1) * 255)).toBe(0)
+
+  await choose(page, 'All bits')
+  expect(mismatches(await shownPixels(page, picture), green)).toBe(0)
+  await choose(page, 'All channels')
+  expect(mismatches(await shownPixels(page, picture), (i) => full[i]!)).toBe(0)
+})
+
+test('the bit plane choice applies to both images when comparing', async ({ page }) => {
+  await openOriginal(page)
+  await hideFile(page, 20_000)
+  await choose(page, 'Side by side')
+  await choose(page, 'Bit 0')
+  const before = await shownPixels(page, 'Original: valley.png')
+  const after = await shownPixels(page, 'Stego: valley-stego.png')
+  expect(before.every((value) => value === 0 || value === 255)).toBe(true)
+  expect(after).not.toEqual(before)
+  await choose(page, 'Bit 1')
+  expect(await shownPixels(page, 'Stego: valley-stego.png')).toEqual(await shownPixels(page, 'Original: valley.png'))
+})
+
+test('difference maps match the comparison figures', async ({ page }) => {
+  await openOriginal(page)
+  await hideFile(page, 20_000)
+  await choose(page, 'Analyze')
+  await choose(page, 'Difference')
+  const caption = page.getByText(/^Orange marks each of the/)
+  await expect(caption).toBeVisible()
+  const stated = Number((await caption.innerText()).match(/each of the ([\d,]+)/)![1]!.replaceAll(',', ''))
+  const map = await shownPixels(page, /^Difference between/)
+  let orange = 0
+  for (let i = 0; i < map.length; i += 4) if (map[i] === 255 && map[i + 1] === 170 && map[i + 2] === 40) orange++
+  expect(orange).toBe(stated)
+  expect(stated).toBeGreaterThan(10_000)
+  await expect(evidence(page).getByText(new RegExp(`^${stated.toLocaleString('en-US')} \\(`))).toBeVisible()
+  await expect(evidence(page).getByText(/^0\.9\d{5}$/)).toBeVisible()
+
+  await choose(page, 'Amplified difference')
+  await expect(page.getByText(/multiplied by 255\. .*largest real difference is 1 of 255/)).toBeVisible()
+  const amplified = await shownPixels(page, /^Difference between/)
+  expect(new Set(amplified)).toEqual(new Set([0, 255]))
+})
+
+test('analysis shows indicators, charts and the matching reports', async ({ page }) => {
+  await openOriginal(page)
+  await hideFile(page, 40_000)
+  await analyze(page)
+  const findings = page.getByRole('region', { name: 'Findings' })
+  await expect(findings.getByText(/indicators, not proof/)).toBeVisible()
+  await expect(findings.getByText('STEGOMINE payload present')).toBeVisible()
+  await expect(findings.getByText('Worth a closer look').first()).toBeVisible()
+  await findings.getByText('What this means').nth(1).click()
+  await expect(findings.getByText('Innocent explanation:').nth(1)).toBeVisible()
+
+  const statistics = page.getByRole('region', { name: 'Statistics', exact: true })
+  await expect(statistics.locator('.recharts-area')).toHaveCount(3)
+  await statistics.locator('.recharts-surface').first().hover()
+  await expect(statistics.getByText(/^Red value \d+$/)).toBeVisible()
+  await choose(page, 'Chi-square')
+  await expect(statistics.locator('.recharts-line')).toHaveCount(3)
+  await choose(page, 'Bit planes')
+  await statistics.getByRole('button', { name: 'Show bit 2' }).click()
+  await expect(page.getByRole('radio', { name: 'Bit 2' })).toBeChecked()
+
+  const json = await saveDownload(page, () => page.getByRole('button', { name: 'Save as JSON' }).click())
+  expect(json.name).toBe('valley-stego-report.json')
+  const report = JSON.parse(json.data.toString())
+  await expect(evidence(page).getByText(`${report.comparison.psnr.toFixed(2)} dB`)).toBeVisible()
+  await expect(evidence(page).getByText(report.image.sha256)).toBeVisible()
+  for (const finding of report.findings) await expect(findings.getByText(finding.measured, { exact: true }).first()).toBeVisible()
+  expect(report.comparison.original.sha256).toBe(createHash('sha256').update(cover.buffer).digest('hex'))
+
+  const html = await saveDownload(page, () => page.getByRole('button', { name: 'Save as HTML' }).click())
+  expect(html.name).toBe('valley-stego-report.html')
+  const viewer = await page.context().newPage()
+  const requests: string[] = []
+  viewer.on('request', (request) => requests.push(request.url()))
+  const blocked: string[] = []
+  viewer.on('console', (message) => blocked.push(message.text()))
+  await viewer.setContent(html.data.toString())
+  await expect(viewer.getByRole('heading', { name: 'Forensic report' })).toBeVisible()
+  await expect(viewer.getByText(report.image.sha256)).toBeVisible()
+  await expect(viewer.getByText(`${report.comparison.psnr.toFixed(2)} dB`)).toBeVisible()
+  expect(await viewer.locator('img').evaluateAll((all) => all.every((i) => (i as HTMLImageElement).naturalWidth > 0))).toBe(true)
+  expect(requests.filter((url) => !url.startsWith('data:'))).toEqual([])
+  expect(blocked).toEqual([])
+})
+
+test('an ordinary image is analyzed alone, and results never carry over', async ({ page }) => {
+  await choose(page, 'Analyze')
+  await expect(page.getByRole('button', { name: 'Analyze image' })).toBeDisabled()
+  await openOriginal(page)
+  await analyze(page)
+  await expect(evidence(page).getByText('STEGOMINE payload present')).toHaveCount(0)
+  await expect(page.getByText(/Covers the original image only\./)).toBeVisible()
+  const json = await saveDownload(page, () => page.getByRole('button', { name: 'Save as JSON' }).click())
+  expect(JSON.parse(json.data.toString()).comparison).toBeNull()
+
+  await openOriginal(page, { ...cover, name: 'other.png', buffer: samplePng(200, 100) })
+  await expect(page.getByRole('heading', { name: 'Findings' })).toHaveCount(0)
+  await expect(page.getByRole('region', { name: 'Statistics', exact: true })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Analyze image' })).toBeEnabled()
+})
+
+test('metadata and data after the image are shown as plain text', async ({ page }) => {
+  const hostile = '<img src=x onerror=alert(1)>'
+  const buffer = Buffer.concat([
+    samplePng(120, 90, 8, [chunk('tEXt', Buffer.from(`Comment\0${hostile}`)), chunk('stEg', Buffer.from('12345'))]),
+    Buffer.from('PK\x03\x04 hidden archive'),
+  ])
+  await openSuspect(page, { ...cover, name: 'odd.png', buffer })
+  await analyze(page)
+  const metadata = page.getByRole('region', { name: 'Metadata' })
+  await expect(metadata.getByText(hostile)).toBeVisible()
+  await expect(metadata.getByText('ZIP archive or Office document')).toBeVisible()
+  await metadata.getByText('PNG sections').click()
+  await expect(metadata.getByText('Not standard')).toBeVisible()
+  await expect(evidence(page).getByText('stEg (5 bytes)')).toBeVisible()
+})
+
+test('pixel values are exact and do not move the layout', async ({ page }) => {
+  await openOriginal(page)
+  await openSuspect(page, { ...cover, name: 'copy.png' })
+  await choose(page, 'Side by side')
+  const pixels = await shownPixels(page, 'Original: valley.png')
+  const stage = page.getByRole('group', { name: /^Image area/ })
+  const before = await stage.boundingBox()
+  await page.mouse.move(before!.x + 100, before!.y + before!.height / 2)
+  const readout = page.getByRole('group', { name: 'Pixel values' })
+  await expect(readout.getByText('R', { exact: true })).toHaveCount(2)
+  const text = await readout.innerText()
+  const [, x, y] = text.match(/x (\d+), y (\d+)/)!
+  const start = (Number(y) * 480 + Number(x)) * 4
+  const seen = [...text.matchAll(/([RGB])\s+(\d+)\s+([01]{8})/g)]
+  expect(seen.map((match) => Number(match[2]))).toEqual([...pixels.slice(start, start + 3), ...pixels.slice(start, start + 3)])
+  expect(seen.every((match) => parseInt(match[3]!, 2) === Number(match[2]))).toBe(true)
+  expect(await stage.boundingBox()).toEqual(before)
+
+  await stage.focus()
+  await page.keyboard.press('ArrowLeft')
+  await expect(readout.getByText(/^x \d+, y \d+$/)).toBeVisible()
+})
+
+test('a view that cannot load says so', async ({ page, request }) => {
+  await openOriginal(page, { ...cover, name: 'gone.png' })
+  const images: { id: string; filename: string }[] = await (await request.get('/api/v1/images')).json()
+  for (const image of images.filter((item) => item.filename === 'gone.png')) await request.delete(`/api/v1/images/${image.id}`)
+  await choose(page, 'Bit 3')
+  await expect(page.getByRole('alert')).toContainText('This view could not be loaded.')
+  await choose(page, 'Analyze')
+  await page.getByRole('button', { name: 'Analyze image' }).click()
+  await expect(page.getByRole('complementary', { name: 'Controls' }).getByRole('alert')).toBeVisible()
+})
+
+test('a payload from another version is explained', async ({ page }) => {
+  // The service tests create such an image. Here only the display matters.
+  await page.route('**/detect', (route) => route.fulfill({ json: { status: 'unsupported', payloads: [] } }))
+  await openSuspect(page, cover)
+  await choose(page, 'Extract')
+  await expect(page.getByRole('alert')).toContainText('made by a different version of STEGOMINE')
+  await expect(evidence(page).getByText('A STEGOMINE payload from a different version is present.')).toBeVisible()
+})
+
+test('analysis fits small screens', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 780 })
+  await page.getByLabel('Original image', { exact: true }).setInputFiles(cover)
+  await choose(page, 'Analyze')
+  await page.getByRole('button', { name: 'Analyze image' }).click()
+  await expect(page.getByRole('heading', { name: 'Findings' })).toBeVisible()
+  await page.getByRole('button', { name: 'Evidence' }).click()
+  await page.getByRole('radio', { name: 'Bit 0' }).check()
+  await expect(page.getByText(/^Bit 0 of every channel\./)).toBeVisible()
+  const stage = await page.getByRole('group', { name: /^Image area/ }).boundingBox()
+  expect(stage!.height).toBeGreaterThan(120)
+  expect(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)).toBe(false)
+})
