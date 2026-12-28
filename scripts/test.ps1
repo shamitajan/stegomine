@@ -1,19 +1,31 @@
 # Run every check: lint, engine and API tests, interface build and browser tests.
 $ErrorActionPreference = 'Stop'
-Set-Location (Join-Path $PSScriptRoot '..')
 
-function Invoke-Step([scriptblock] $Step) {
+function Invoke-Step([string] $Name, [scriptblock] $Step) {
+    Write-Host $Name
     & $Step
-    if ($LASTEXITCODE -ne 0) { throw "A check failed: $Step" }
+    if ($LASTEXITCODE -ne 0) {
+        Write-Host "'$Name' failed." -ForegroundColor Red
+        exit 1
+    }
 }
 
-Push-Location backend
+$python = Join-Path $PSScriptRoot '..\backend\.venv\Scripts\python.exe'
+if (-not (Test-Path $python)) {
+    Write-Host 'STEGOMINE is not set up yet. Run scripts\setup.ps1 first.' -ForegroundColor Red
+    exit 1
+}
+$python = (Resolve-Path $python).Path
+
+Push-Location (Join-Path $PSScriptRoot '..\backend')
 try {
-    Invoke-Step { .\.venv\Scripts\python.exe -m ruff check . }
-    Invoke-Step { .\.venv\Scripts\python.exe -m ruff format --check . }
-    Invoke-Step { .\.venv\Scripts\python.exe -m pytest -q }
+    Invoke-Step 'Checking the Python code' { & $python -m ruff check . }
+    Invoke-Step 'Checking the Python formatting' { & $python -m ruff format --check . }
+    Invoke-Step 'Testing the engine and API' { & $python -m pytest -q }
+    Set-Location ..
+    Invoke-Step 'Building the interface' { & npm.cmd --prefix frontend run build }
+    Invoke-Step 'Testing in the browser' { & npm.cmd --prefix frontend run e2e }
 } finally {
     Pop-Location
 }
-Invoke-Step { npm.cmd --prefix frontend run build }
-Invoke-Step { npm.cmd --prefix frontend run e2e }
+Write-Host 'Every check passed.'
