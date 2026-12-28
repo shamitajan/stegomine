@@ -1,13 +1,15 @@
 import { useCallback, useEffect, useState } from 'react'
-import { api, ApiError, type Detection, type HideRequest, type ImageInfo, type Limits, type Recovered } from '../api/client'
+import { api, ApiError, type Analysis, type Detection, type HideRequest, type ImageInfo, type Limits, type Recovered, type ReportFormat } from '../api/client'
+import { saveBlob } from '../ui/save'
 
 export type Slot = 'original' | 'suspect'
-export type Operation = 'hide' | 'extract'
-export type Task = 'upload-original' | 'upload-suspect' | 'hide' | 'extract'
+export type Operation = 'hide' | 'extract' | 'analyze'
+export type Task = 'upload-original' | 'upload-suspect' | 'hide' | 'extract' | 'analyze' | 'report'
 
 export interface Evidence {
   image: ImageInfo
   detection: Detection
+  analysis?: Analysis
 }
 
 const messageOf = (error: unknown) =>
@@ -85,6 +87,29 @@ export function useCase() {
     [images.suspect, run],
   )
 
+  const analyze = useCallback(
+    (slot: Slot) =>
+      run('analyze', async () => {
+        const id = images[slot]?.image.id
+        if (!id) return
+        const analysis = await api.analyze(id)
+        setImages((current) => {
+          const evidence = current[slot]
+          return evidence?.image.id === id ? { ...current, [slot]: { ...evidence, analysis } } : current
+        })
+      }),
+    [images, run],
+  )
+
+  const report = useCallback(
+    (id: string, originalId: string | null, format: ReportFormat) =>
+      run('report', async () => {
+        const { name, blob } = await api.report(id, originalId, format)
+        saveBlob(blob, name)
+      }),
+    [run],
+  )
+
   /** Forget an image that was removed from the session. */
   const forget = useCallback(
     (id: string) => {
@@ -97,8 +122,17 @@ export function useCase() {
 
   return {
     limits, images, active, setActive, recovered, task, problem,
-    upload, open, close: (slot: Slot) => place(slot, null), hide, extract, forget,
+    upload, open, close: (slot: Slot) => place(slot, null), hide, extract, analyze, report, forget,
   }
 }
 
 export type Case = ReturnType<typeof useCase>
+
+/** Why the two open images cannot be compared, or undefined when they can. */
+export function comparisonBlocker(images: Case['images']): string | undefined {
+  const original = images.original?.image
+  const suspect = images.suspect?.image
+  if (!original || !suspect) return 'Open both images to compare them.'
+  if (original.width !== suspect.width || original.height !== suspect.height)
+    return 'The images must be the same size to compare them.'
+}

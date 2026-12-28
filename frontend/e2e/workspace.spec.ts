@@ -1,39 +1,14 @@
 import { expect, test, type Page } from '@playwright/test'
 import { createHash } from 'node:crypto'
-import { readFileSync } from 'node:fs'
+import { choose, cover, evidence, openOriginal, saveDownload, watchPage } from './helpers'
 import { samplePng } from './png'
 
 const PASSWORD = 'correct horse battery'
-const cover = { name: 'valley.png', mimeType: 'image/png', buffer: samplePng() }
 
-const evidence = (page: Page) => page.getByRole('complementary', { name: 'Evidence' })
-const openOriginal = async (page: Page, file = cover) => {
-  await page.getByLabel('Original image', { exact: true }).setInputFiles(file)
-  await expect(evidence(page).getByText(file.name)).toBeVisible()
-}
-const choose = (page: Page, name: string) => page.getByRole('radio', { name, exact: true }).check()
-
-async function saveDownload(page: Page, action: () => Promise<void>) {
-  const [download] = await Promise.all([page.waitForEvent('download'), action()])
-  return { name: download.suggestedFilename(), data: readFileSync(await download.path()) }
-}
 const downloadStego = (page: Page) =>
   saveDownload(page, () => page.getByRole('link', { name: 'Download stego image' }).click())
 
-const problems = new WeakMap<Page, string[]>()
-test.beforeEach(async ({ page }) => {
-  const seen: string[] = []
-  problems.set(page, seen)
-  page.on('pageerror', (error) => seen.push(error.message))
-  page.on('console', (message) => {
-    // Expected API refusals are logged by the browser as failed resources.
-    if (message.type() === 'error' && !message.text().includes('Failed to load resource')) seen.push(message.text())
-  })
-  await page.goto('/')
-})
-test.afterEach(({ page }) => {
-  expect(problems.get(page)).toEqual([])
-})
+watchPage()
 
 test('hide an encrypted message, share the file and recover it', async ({ page }) => {
   const message = 'Meet at the old mine.\nयह गुप्त है 🔐'

@@ -1,23 +1,33 @@
 import { History, PanelLeft, PanelRight } from 'lucide-react'
-import { useState } from 'react'
+import { lazy, Suspense, useState } from 'react'
+import { AnalyzeForm } from './controls/AnalyzeForm'
 import { ExtractForm } from './controls/ExtractForm'
 import { HideForm } from './controls/HideForm'
 import { ImageSlot } from './controls/ImageSlot'
 import { EMPTY_DRAFT, payloadBytes, useCapacity, type HideDraft } from './controls/useCapacity'
 import { EvidencePanel } from './evidence/EvidencePanel'
 import { Problem, Section, Segmented } from './ui/controls'
+import { NO_LENS, type Lens } from './viewer/lens'
 import { Viewer, type View } from './viewer/Viewer'
 import { HistoryDialog } from './workspace/HistoryDialog'
 import { useCase, type Operation, type Slot } from './workspace/useCase'
+import { useComparison } from './workspace/useComparison'
+
+// The chart library is large and only needed after an analysis.
+const StatisticsPanel = lazy(() => import('./analysis/StatisticsPanel'))
 
 export function App() {
   const state = useCase()
   const [operation, setOperation] = useState<Operation>('hide')
   const [view, setView] = useState<View>('original')
+  const [lens, setLens] = useState<Lens>(NO_LENS)
   const [draft, setDraft] = useState<HideDraft>(EMPTY_DRAFT)
   const [drawer, setDrawer] = useState<'controls' | 'evidence' | null>('controls')
   const [history, setHistory] = useState(false)
   const capacity = useCapacity(state.images.original?.image.id, draft)
+
+  const comparison = useComparison(state.images, operation === 'analyze' || view === 'difference')
+  const analyzed = operation === 'analyze' ? (state.images[state.active] ?? state.images.original ?? state.images.suspect) : null
 
   const change = (next: Partial<HideDraft>) => setDraft((current) => ({ ...current, ...next }))
 
@@ -80,11 +90,12 @@ export function App() {
               options={[
                 { value: 'hide', label: 'Hide' },
                 { value: 'extract', label: 'Extract' },
+                { value: 'analyze', label: 'Analyze' },
               ]}
               onChange={setOperation}
             />
           </div>
-          {operation === 'hide' ? (
+          {operation === 'hide' && (
             <HideForm
               state={state}
               draft={draft}
@@ -96,15 +107,29 @@ export function App() {
                 setDrawer('evidence')
               }}
             />
-          ) : (
-            <ExtractForm key={suspectId ?? 'none'} state={state} />
           )}
+          {operation === 'extract' && <ExtractForm key={suspectId ?? 'none'} state={state} />}
+          {operation === 'analyze' && <AnalyzeForm state={state} onAnalyzed={() => setDrawer('evidence')} />}
         </aside>
 
-        <Viewer state={state} view={view} onView={setView} />
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+          <Viewer state={state} view={view} onView={setView} lens={lens} onLens={setLens} comparison={comparison} />
+          {analyzed?.analysis && (
+            <Suspense fallback={null}>
+              <StatisticsPanel
+                name={analyzed.image.filename}
+                channels={analyzed.analysis.channels}
+                onPlane={(plane) => {
+                  setLens({ ...lens, plane })
+                  if (view === 'difference') setView(state.active)
+                }}
+              />
+            </Suspense>
+          )}
+        </div>
 
         <aside aria-label="Evidence" className={`${drawerClass('evidence')} border-l border-line max-lg:right-0 lg:w-80 lg:shrink-0`}>
-          <EvidencePanel state={state} operation={operation} capacity={capacity} payloadSize={payloadBytes(draft)} />
+          <EvidencePanel state={state} operation={operation} capacity={capacity} payloadSize={payloadBytes(draft)} comparison={comparison} />
         </aside>
       </main>
 
@@ -114,7 +139,7 @@ export function App() {
           onClose={() => setHistory(false)}
           onOpened={(slot) => {
             setView(slot)
-            setOperation(slot === 'original' ? 'hide' : 'extract')
+            if (operation !== 'analyze') setOperation(slot === 'original' ? 'hide' : 'extract')
           }}
         />
       )}

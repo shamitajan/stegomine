@@ -1,6 +1,10 @@
 export type Placement = 'sequential' | 'scattered'
 export type PayloadKind = 'text' | 'file'
 
+export type Channel = 'R' | 'G' | 'B'
+export type ReportFormat = 'html' | 'json'
+export type DifferenceMode = 'changed' | 'amplified'
+
 export interface Settings {
   channels: string
   bits: number
@@ -10,11 +14,15 @@ export interface Settings {
 export interface Quality {
   mse: number
   psnr: number | null
+  ssim: number | null
   identical: boolean
   changed_pixels: number
   changed_samples: number
   total_pixels: number
   max_difference: number
+  changed_region: { left: number; top: number; width: number; height: number } | null
+  /** Changed pixels in bits 0 to 7 of each channel. */
+  changed_bits: Record<Channel, number[]>
 }
 
 export interface ImageInfo {
@@ -51,8 +59,54 @@ export interface DetectedPayload {
 }
 
 export interface Detection {
-  status: 'found' | 'damaged' | 'none'
+  status: 'found' | 'damaged' | 'unsupported' | 'none'
   payloads: DetectedPayload[]
+}
+
+export interface ChannelStatistics {
+  channel: Channel
+  histogram: number[]
+  minimum: number
+  maximum: number
+  mean: number
+  deviation: number
+  distinct_values: number
+  entropy: number
+  planes: { plane: number; ones: number; transitions: number | null; entropy: number }[]
+  chi_square: { portion: number; p_value: number | null }[]
+  sample_pair_estimate: number | null
+}
+
+export interface Finding {
+  id: string
+  level: 'identified' | 'notable' | 'mixed' | 'ordinary' | 'no_result'
+  title: string
+  measured: string
+  rule: string
+  meaning: string
+  innocent_explanation: string
+}
+
+export interface Metadata {
+  chunks: { kind: string; description: string | null; count: number; total_bytes: number }[]
+  entries: { source: string; name: string; value: string; truncated: boolean }[]
+  entries_omitted: number
+  trailing: { length: number; recognized_as: string | null; preview_hex: string } | null
+}
+
+export interface Analysis {
+  notice: string
+  findings: Finding[]
+  channels: ChannelStatistics[]
+  metadata: Metadata
+}
+
+export interface PixelBlock {
+  left: number
+  top: number
+  width: number
+  height: number
+  rows: [number, number, number][][]
 }
 
 export interface Recovered {
@@ -93,8 +147,9 @@ export class ApiError extends Error {
 }
 
 const BASE = '/api/v1'
+const UNEXPECTED = 'The service returned an unexpected response.'
 
-async function request<T>(path: string, init?: RequestInit): Promise<T> {
+async function send(path: string, init?: RequestInit): Promise<Response> {
   let response: Response
   try {
     response = await fetch(BASE + path, init)
@@ -102,25 +157,27 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     if (error instanceof DOMException && error.name === 'AbortError') throw error
     throw new ApiError('offline', 'The STEGOMINE service is not responding. Check that it is running.')
   }
-  if (response.status === 204) return undefined as T
+  if (response.ok) return response
   const body = await response.json().catch(() => null)
-  if (!response.ok || body === null) {
-    throw new ApiError(
-      body?.error?.code ?? 'unknown',
-      body?.error?.message ?? 'The service returned an unexpected response.',
-    )
-  }
-  return body as T
+  throw new ApiError(body?.error?.code ?? 'unknown', body?.error?.message ?? UNEXPECTED)
 }
 
-function postJson<T>(path: string, body: unknown, signal?: AbortSignal): Promise<T> {
-  return request<T>(path, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify(body),
-    signal,
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const response = await send(path, init)
+  if (response.status === 204) return undefined as T
+  return response.json().catch(() => {
+    throw new ApiError('unknown', UNEXPECTED)
   })
 }
+
+const json = (body: unknown, signal?: AbortSignal): RequestInit => ({
+  method: 'POST',
+  headers: { 'content-type': 'application/json' },
+  body: JSON.stringify(body),
+  signal,
+})
+
+const postJson = <T>(path: string, body: unknown, signal?: AbortSignal) => request<T>(path, json(body, signal))
 
 export interface HideRequest extends Settings {
   payload: { kind: 'text'; text: string } | { kind: 'file'; file: File }
@@ -164,6 +221,26 @@ export const api = {
 
   extract: (id: string, password: string | null, index: number) =>
     postJson<Recovered>(`/images/${id}/extract`, { password, index }),
+
+  analyze: (id: string) => postJson<Analysis>(`/images/${id}/analyze`, {}),
+
+  compare: (originalId: string, suspectId: string, signal: AbortSignal) =>
+    postJson<Quality>('/compare', { original_id: originalId, suspect_id: suspectId }, signal),
+
+  pixels: (id: string, left: number, top: number, size: number) =>
+    request<PixelBlock>(`/images/${id}/pixels?left=${left}&top=${top}&size=${size}`),
+
+  async report(id: string, originalId: string | null, format: ReportFormat) {
+    const response = await send('/reports', json({ image_id: id, original_id: originalId, format }))
+    const name = response.headers.get('content-disposition')?.split("filename*=UTF-8''")[1]
+    return { name: name ? decodeURIComponent(name) : `report.${format}`, blob: await response.blob() }
+  },
+
+  viewUrl: (id: string, channel: string, plane: number | null) =>
+    `${BASE}/images/${id}/view?channel=${channel}${plane === null ? '' : `&plane=${plane}`}`,
+
+  differenceUrl: (originalId: string, suspectId: string, mode: DifferenceMode) =>
+    `${BASE}/compare/view?original_id=${originalId}&suspect_id=${suspectId}&mode=${mode}`,
 
   fileUrl: (id: string, download = false) => `${BASE}/images/${id}/file${download ? '?download=true' : ''}`,
 }

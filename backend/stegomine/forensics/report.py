@@ -28,6 +28,7 @@ LEVELS = {
     "ordinary": "Nothing unusual",
     "no_result": "No result",
 }
+CHANGES_CAPTION = "Changed pixels. In a reduced picture, a mark means any change in its area"
 CHANNEL_NAMES = {"R": "Red", "G": "Green", "B": "Blue"}
 CHANNEL_STYLES = {"R": ("#b3372e", ""), "G": ("#23713f", "7 4"), "B": ("#2b5cc4", "2 4")}
 METHODS = [
@@ -105,7 +106,7 @@ def collect(
     if original and comparison:
         name, first = original
         facts["comparison"] = {"original": _properties(name, first), **asdict(comparison)}
-        pictures.append(("Changed pixels", _mark_changes(first.rgb, image.rgb)))
+        pictures.append((CHANGES_CAPTION, _mark_changes(first.rgb, image.rgb)))
     return ReportData(facts, pictures)
 
 
@@ -159,14 +160,14 @@ def _percent(value: float | None, digits: int = 1) -> str:
 
 def _histogram(channel: dict[str, Any]) -> str:
     counts, top = channel["histogram"], max(channel["histogram"])
-    points = " ".join(f"{i * 2},{100 - 96 * count / top:.1f}" for i, count in enumerate(counts))
+    points = " ".join(f"{i},{100 - 96 * count / top:.1f}" for i, count in enumerate(counts))
     name = CHANNEL_NAMES[channel["channel"]]
     color = CHANNEL_STYLES[channel["channel"]][0]
     return (
-        f'<figure><svg viewBox="0 0 512 118" role="img" aria-label="{name} histogram">'
-        f'<polygon points="0,100 {points} 510,100" fill="{color}"/>'
-        '<line x1="0" x2="512" y1="100" y2="100" stroke="#8a8f94"/>'
-        '<text x="0" y="114">0</text><text x="512" y="114" text-anchor="end">255</text></svg>'
+        f'<figure><svg viewBox="0 0 256 114" role="img" aria-label="{name} histogram">'
+        f'<polygon points="0,100 {points} 255,100" fill="{color}"/>'
+        '<line x1="0" x2="256" y1="100" y2="100" stroke="#8a8f94"/>'
+        '<text x="0" y="111">0</text><text x="256" y="111" text-anchor="end">255</text></svg>'
         f"<figcaption>{name}, tallest bar {top:,} pixels</figcaption></figure>"
     )
 
@@ -201,7 +202,7 @@ STYLE = """
 :root{color-scheme:light}*{box-sizing:border-box}
 body{margin:0 auto;padding:40px 24px;max-width:900px;color:#1a1d1f;background:#fff;
 font:14px/1.5 system-ui,sans-serif}
-h1{font-size:26px;margin:0}h2{font-size:18px;margin:36px 0 10px}h3{font-size:14px;margin:0}
+h1{font-size:26px;margin:0}h2{font-size:18px;margin:36px 0 10px}h3{font-size:14px;margin:20px 0 6px}.finding h3{margin:0}
 .sub,figcaption,dt{color:#555c62}.notice{border:1px solid #b98425;background:#fdf6e8;
 padding:12px 16px;border-radius:4px;margin:20px 0}
 dl{display:grid;grid-template-columns:200px minmax(0,1fr);gap:4px 16px;margin:0}

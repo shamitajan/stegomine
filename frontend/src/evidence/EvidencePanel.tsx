@@ -1,18 +1,22 @@
 import { Check, Copy, Download, ShieldCheck } from 'lucide-react'
-import { useState, type ReactNode } from 'react'
-import { api, type Capacity, type Recovered } from '../api/client'
-import { Button, Section } from '../ui/controls'
+import { useState } from 'react'
+import { api, type Capacity, type Quality, type Recovered } from '../api/client'
+import { Button, Facts, Section } from '../ui/controls'
 import { bytes, count, describeSettings, percent } from '../ui/format'
+import { saveBlob } from '../ui/save'
 import type { Case, Operation } from '../workspace/useCase'
+import { AnalysisSections } from './AnalysisSections'
+import { ComparisonFacts } from './ComparisonFacts'
 
 interface Props {
   state: Case
   operation: Operation
   capacity: Capacity | null
   payloadSize: number
+  comparison: Quality | null
 }
 
-export function EvidencePanel({ state, operation, capacity, payloadSize }: Props) {
+export function EvidencePanel({ state, operation, capacity, payloadSize, comparison }: Props) {
   const evidence = state.images[state.active] ?? state.images.original ?? state.images.suspect
   if (!evidence) {
     return <p className="p-4 text-muted">Open an image to see its details, capacity and any payload.</p>
@@ -31,7 +35,14 @@ export function EvidencePanel({ state, operation, capacity, payloadSize }: Props
         </Section>
       )}
 
-      {made && (
+      {operation === 'analyze' && comparison && (
+        <Section title="Original and stego">
+          <ComparisonFacts comparison={comparison} />
+        </Section>
+      )}
+      {operation === 'analyze' && evidence.analysis && <AnalysisSections analysis={evidence.analysis} />}
+
+      {made && operation !== 'analyze' && (
         <Section title="Hidden payload">
           <Facts
             rows={[
@@ -58,7 +69,7 @@ export function EvidencePanel({ state, operation, capacity, payloadSize }: Props
         </Section>
       )}
 
-      {!made && (
+      {!made && operation !== 'analyze' && (
         <Section title="Payload">
           {detection.status === 'found' ? (
             detection.payloads.map((payload) => (
@@ -74,9 +85,13 @@ export function EvidencePanel({ state, operation, capacity, payloadSize }: Props
             ))
           ) : (
             <p className="text-muted">
-              {detection.status === 'damaged'
-                ? 'A STEGOMINE payload is present but damaged.'
-                : 'No STEGOMINE payload found.'}
+              {
+                {
+                  damaged: 'A STEGOMINE payload is present but damaged.',
+                  unsupported: 'A STEGOMINE payload from a different version is present.',
+                  none: 'No STEGOMINE payload found.',
+                }[detection.status]
+              }
             </p>
           )}
         </Section>
@@ -139,12 +154,7 @@ function RecoveredPayload({ recovered }: { recovered: Recovered }) {
   const save = () => {
     const raw = Uint8Array.from(atob(recovered.content_base64), (char) => char.charCodeAt(0))
     // A generic type keeps the browser from opening the file.
-    const url = URL.createObjectURL(new Blob([raw], { type: 'application/octet-stream' }))
-    const link = document.createElement('a')
-    link.href = url
-    link.download = recovered.filename ?? 'message.txt'
-    link.click()
-    setTimeout(() => URL.revokeObjectURL(url), 10_000)
+    saveBlob(new Blob([raw], { type: 'application/octet-stream' }), recovered.filename ?? 'message.txt')
   }
   return (
     <Section title="Recovered payload">
@@ -175,19 +185,6 @@ function RecoveredPayload({ recovered }: { recovered: Recovered }) {
         <p className="text-xs text-muted">Treat recovered files as untrusted. STEGOMINE never opens them.</p>
       )}
     </Section>
-  )
-}
-
-function Facts({ rows }: { rows: [string, ReactNode][] }) {
-  return (
-    <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1.5">
-      {rows.map(([name, value]) => (
-        <div key={name} className="contents">
-          <dt className="text-muted">{name}</dt>
-          <dd className="text-right break-words tabular-nums">{value}</dd>
-        </div>
-      ))}
-    </dl>
   )
 }
 

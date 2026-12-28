@@ -27,6 +27,9 @@ export function ExtractForm({ state }: { state: Case }) {
         {detection?.status === 'damaged' && (
           <Problem>A STEGOMINE payload is present but damaged. The image was changed after hiding.</Problem>
         )}
+        {detection?.status === 'unsupported' && (
+          <Problem>This payload was made by a different version of STEGOMINE and cannot be read here.</Problem>
+        )}
         {payload && (
           <>
             {detection.payloads.length > 1 && (

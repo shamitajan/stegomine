@@ -1,10 +1,13 @@
 import { Maximize, Minus, Plus } from 'lucide-react'
-import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react'
-import { api, type ImageInfo } from '../api/client'
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent } from 'react'
+import { api, type DifferenceMode, type ImageInfo, type Quality } from '../api/client'
 import { Segmented } from '../ui/controls'
-import type { Case, Slot } from '../workspace/useCase'
+import { comparisonBlocker, type Case, type Slot } from '../workspace/useCase'
+import { describeDifference, describeLens, NO_LENS, type Lens } from './lens'
+import { PixelReadout } from './PixelReadout'
+import type { Position } from './usePixels'
 
-export type View = Slot | 'side' | 'slider'
+export type View = Slot | 'side' | 'slider' | 'difference'
 
 interface Transform {
   scale: number
@@ -14,21 +17,27 @@ interface Transform {
 
 const clampScale = (scale: number) => Math.min(64, Math.max(0.02, scale))
 
-export function Viewer({ state, view, onView }: { state: Case; view: View; onView: (view: View) => void }) {
+interface Props {
+  state: Case
+  view: View
+  onView: (view: View) => void
+  lens: Lens
+  onLens: (lens: Lens) => void
+  comparison: Quality | null
+}
+
+export function Viewer({ state, view, onView, lens, onLens, comparison }: Props) {
   const original = state.images.original?.image
   const suspect = state.images.suspect?.image
-  const cannotCompare =
-    !original || !suspect
-      ? 'Open both images to compare them.'
-      : original.width !== suspect.width || original.height !== suspect.height
-        ? 'The images must be the same size to compare them.'
-        : undefined
-  const shown: View = (view === 'side' || view === 'slider') && cannotCompare ? state.active : view
+  const cannotCompare = comparisonBlocker(state.images)
+  const shown: View = view !== 'original' && view !== 'suspect' && cannotCompare ? state.active : view
 
   const stage = useRef<HTMLDivElement>(null)
   const [transform, setTransform] = useState<Transform>({ scale: 1, x: 0, y: 0 })
   const [fitted, setFitted] = useState(true)
   const [split, setSplit] = useState(50)
+  const [mode, setMode] = useState<DifferenceMode>('changed')
+  const [pixel, setPixel] = useState<Position | null>(null)
   const drag = useRef<{ x: number; y: number } | null>(null)
 
   const reference = shown === 'suspect' ? suspect : (original ?? suspect)
@@ -36,7 +45,8 @@ export function Viewer({ state, view, onView }: { state: Case; view: View; onVie
   const height = reference?.height ?? 0
 
   // Keep the image fitted while the window or layout changes, until the user zooms.
-  useEffect(() => {
+  // This runs before painting, so a new layout never appears at the old scale.
+  useLayoutEffect(() => {
     const element = stage.current
     if (!element || !width || !fitted) return
     const fit = () => {
@@ -83,9 +93,21 @@ export function Viewer({ state, view, onView }: { state: Case; view: View; onVie
     event.currentTarget.setPointerCapture(event.pointerId)
     drag.current = { x: event.clientX, y: event.clientY }
   }
+  /** The image pixel at a point of the stage, or null outside the image. */
+  const pixelAt = (x: number, y: number, t = transform): Position | null => {
+    const position = { x: Math.floor((x - t.x) / t.scale), y: Math.floor((y - t.y) / t.scale) }
+    return position.x >= 0 && position.y >= 0 && position.x < width && position.y < height ? position : null
+  }
+
   const onPointerMove = (event: PointerEvent) => {
     const from = drag.current
-    if (!from) return
+    if (!from) {
+      const box = stage.current!.getBoundingClientRect()
+      const pane = shown === 'side' ? box.width / 2 : box.width
+      const next = pixelAt((event.clientX - box.left) % pane, event.clientY - box.top)
+      if (next?.x !== pixel?.x || next?.y !== pixel?.y) setPixel(next)
+      return
+    }
     const dx = event.clientX - from.x
     const dy = event.clientY - from.y
     drag.current = { x: event.clientX, y: event.clientY }
@@ -100,18 +122,21 @@ export function Viewer({ state, view, onView }: { state: Case; view: View; onVie
     else if (event.key === '0') setFitted(true)
     else if (pan) {
       setFitted(false)
-      setTransform((t) => ({ ...t, x: t.x + pan[0]!, y: t.y + pan[1]! }))
+      const moved = { ...transform, x: transform.x + pan[0]!, y: transform.y + pan[1]! }
+      setTransform(moved)
+      // Without a pointer, the values shown are those at the center.
+      const element = stage.current!
+      setPixel(pixelAt(element.clientWidth / (shown === 'side' ? 4 : 2), element.clientHeight / 2, moved))
     } else return
     event.preventDefault()
   }
 
-  const picture = (image: ImageInfo, alt: string) => (
-    <img
+  const lensed = lens.channel !== NO_LENS.channel || lens.plane !== NO_LENS.plane
+  const picture = (image: ImageInfo, alt: string, src?: string) => (
+    <Picture
       key={image.id}
-      src={api.fileUrl(image.id)}
-      alt={`${alt}: ${image.filename}`}
-      draggable={false}
-      className="checkerboard absolute top-0 left-0 max-w-none origin-top-left select-none"
+      src={src ?? (lensed ? api.viewUrl(image.id, lens.channel, lens.plane) : api.fileUrl(image.id))}
+      alt={src ? alt : `${alt}: ${image.filename}`}
       style={{
         width: image.width,
         height: image.height,
@@ -128,6 +153,7 @@ export function Viewer({ state, view, onView }: { state: Case; view: View; onVie
     </span>
   )
 
+  const caption = !reference ? null : shown === 'difference' ? describeDifference(mode, comparison) : describeLens(lens)
   const single = shown === 'original' ? original : shown === 'suspect' ? suspect : undefined
   const noImage = shown === 'original' ? 'No original image is open.' : 'No stego or suspected image is open.'
 
@@ -143,6 +169,7 @@ export function Viewer({ state, view, onView }: { state: Case; view: View; onVie
               { value: 'suspect', label: 'Stego' },
               { value: 'side', label: 'Side by side', disabled: cannotCompare },
               { value: 'slider', label: 'Slider', disabled: cannotCompare },
+              { value: 'difference', label: 'Difference', disabled: cannotCompare },
             ]}
             onChange={(next) => {
               if (next === 'original' || next === 'suspect') state.setActive(next)
@@ -160,6 +187,53 @@ export function Viewer({ state, view, onView }: { state: Case; view: View; onVie
         </div>
       </div>
 
+      {reference && (
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-line bg-panel px-3 py-2">
+          {shown === 'difference' ? (
+            <Segmented
+              label="Difference display"
+              value={mode}
+              options={[
+                { value: 'changed', label: 'Changed pixels' },
+                { value: 'amplified', label: 'Amplified difference' },
+              ]}
+              onChange={setMode}
+            />
+          ) : (
+            <>
+              <div className="flex items-center gap-2">
+                <span className="text-xs text-muted">Channel</span>
+                <Segmented
+                  label="Channel"
+                  value={lens.channel}
+                  options={[
+                    { value: 'RGB', label: 'RGB', name: 'All channels' },
+                    { value: 'R', label: 'R', name: 'Red channel' },
+                    { value: 'G', label: 'G', name: 'Green channel' },
+                    { value: 'B', label: 'B', name: 'Blue channel' },
+                  ]}
+                  onChange={(channel) => onLens({ ...lens, channel })}
+                />
+              </div>
+              <div className="flex min-w-0 items-center gap-2">
+                <span className="text-xs whitespace-nowrap text-muted">Bit plane</span>
+                <div className="min-w-0 overflow-x-auto">
+                  <Segmented
+                    label="Bit plane"
+                    value={lens.plane ?? -1}
+                    options={[
+                      { value: -1, label: 'All', name: 'All bits' },
+                      ...[7, 6, 5, 4, 3, 2, 1, 0].map((bit) => ({ value: bit, label: String(bit), name: `Bit ${bit}` })),
+                    ]}
+                    onChange={(plane) => onLens({ ...lens, plane: plane < 0 ? null : plane })}
+                  />
+                </div>
+              </div>
+            </>
+          )}
+        </div>
+      )}
+
       <div
         ref={stage}
         tabIndex={0}
@@ -170,12 +244,17 @@ export function Viewer({ state, view, onView }: { state: Case; view: View; onVie
         onPointerMove={onPointerMove}
         onPointerUp={() => (drag.current = null)}
         onPointerCancel={() => (drag.current = null)}
+        onPointerLeave={() => setPixel(null)}
         onKeyDown={onKeyDown}
       >
         {single && picture(single, shown === 'original' ? 'Original' : 'Stego')}
-        {!single && shown !== 'side' && shown !== 'slider' && (
+        {!single && (shown === 'original' || shown === 'suspect') && (
           <p className="absolute inset-0 grid place-items-center p-6 text-center text-muted">{noImage}</p>
         )}
+        {shown === 'difference' &&
+          original &&
+          suspect &&
+          picture(suspect, 'Difference between the original and stego images', api.differenceUrl(original.id, suspect.id, mode))}
         {shown === 'side' && original && suspect && (
           <div className="absolute inset-0 grid grid-cols-2">
             <div className="relative overflow-hidden border-r border-line-strong">
@@ -211,7 +290,41 @@ export function Viewer({ state, view, onView }: { state: Case; view: View; onVie
           </>
         )}
       </div>
+      {reference && (
+        <div className="space-y-1 border-t border-line bg-panel px-3 py-1.5 text-xs">
+          {caption && <p aria-live="polite">{caption}</p>}
+          <PixelReadout
+            position={pixel}
+            images={shown === 'original' ? [['Original', original]] : shown === 'suspect' ? [['Stego', suspect]] : [['Original', original], ['Stego', suspect]]}
+          />
+        </div>
+      )}
     </section>
+  )
+}
+
+/** Keeps the last picture dimmed until the next view arrives, so a caption never describes the wrong one. */
+function Picture({ src, alt, style }: { src: string; alt: string; style: CSSProperties }) {
+  const [done, setDone] = useState<{ src: string; failed: boolean } | null>(null)
+  const ready = done?.src === src
+  return (
+    <>
+      <img
+        src={src}
+        alt={alt}
+        draggable={false}
+        aria-busy={!ready}
+        onLoad={() => setDone({ src, failed: false })}
+        onError={() => setDone({ src, failed: true })}
+        className={`checkerboard absolute top-0 left-0 max-w-none origin-top-left select-none ${ready ? '' : 'opacity-40'}`}
+        style={style}
+      />
+      {ready && done.failed && (
+        <p role="alert" className="absolute inset-0 grid place-items-center bg-ground p-6 text-center text-bad">
+          This view could not be loaded. The image may have left the session. Open it again.
+        </p>
+      )}
+    </>
   )
 }
 
