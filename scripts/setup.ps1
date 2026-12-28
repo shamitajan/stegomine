@@ -14,7 +14,9 @@ function Invoke-Step([string] $Name, [scriptblock] $Step) {
 
 function Test-Python([string[]] $Command) {
     # Without Python, Windows offers a placeholder that opens the Store and fails.
-    $program, $options = $Command
+    # @(...) keeps a single option whole. As a plain string it would be passed letter by letter.
+    $program = $Command[0]
+    $options = @($Command | Select-Object -Skip 1)
     if (-not (Get-Command $program -ErrorAction SilentlyContinue)) { return $false }
     try {
         & $program @options -c 'import sys; sys.exit(sys.version_info < (3, 11))' 2>$null
@@ -42,7 +44,8 @@ if ($node -lt [version] '22.15') {
 
 Push-Location (Join-Path $PSScriptRoot '..')
 try {
-    $program, $options = $python
+    $program = $python[0]
+    $options = @($python | Select-Object -Skip 1)
     Invoke-Step 'Creating the Python environment' { & $program @options -m venv backend\.venv }
     Invoke-Step 'Installing the Python packages' {
         & .\backend\.venv\Scripts\python.exe -m pip install --quiet --disable-pip-version-check `
