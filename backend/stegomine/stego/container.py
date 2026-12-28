@@ -34,6 +34,12 @@ _FIELDS = struct.Struct(">4sBBBBBBHI8sIBBH16s12s")
 _CRC = struct.Struct(">I")
 
 
+class UnsupportedVersion(Exception):
+    def __init__(self, version: int) -> None:
+        super().__init__(version)
+        self.version = version
+
+
 class PayloadType(IntEnum):
     TEXT = 1
     FILE = 2
@@ -111,12 +117,7 @@ class Header:
             nonce,
         ) = _FIELDS.unpack(raw[:-4])
         if version != VERSION:
-            raise StegomineError(
-                "unsupported_version",
-                "The payload was made by a different version of STEGOMINE.",
-                422,
-                version=version,
-            )
+            raise UnsupportedVersion(version)
         encrypted = bool(flags & FLAG_ENCRYPTED)
         scattered = bool(flags & FLAG_SCATTERED)
         kdf = cipher.KdfSettings(memory, passes, lanes) if encrypted else None

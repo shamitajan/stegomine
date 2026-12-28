@@ -11,7 +11,7 @@ from PIL import Image
 
 from .. import config
 from ..errors import StegomineError
-from .png import COLOR_TYPES, SIGNATURE, PngStructure, parse_structure
+from .png import COLOR_TYPES, PICTURE_CHUNKS, SIGNATURE, PngStructure, parse_structure
 
 _IHDR_END = len(SIGNATURE) + 25
 
@@ -48,6 +48,20 @@ class LoadedImage:
         return len(self.data) + self.rgb.nbytes + alpha
 
 
+def _picture_only(data: bytes, structure: PngStructure) -> bytes:
+    """Drop everything that does not affect pixels.
+
+    Damaged metadata must not stop a picture from being examined, so the decoder never
+    sees it. The analysis reads metadata separately from the untouched file.
+    """
+    parts = [
+        data[chunk.offset - 8 : chunk.offset + chunk.length + 4]
+        for chunk in structure.chunks
+        if chunk.kind in PICTURE_CHUNKS
+    ]
+    return b"".join([SIGNATURE, *parts])
+
+
 def load_png(data: bytes) -> LoadedImage:
     if not data:
         raise StegomineError("empty_file", "The image file is empty.", 422)
@@ -75,7 +89,7 @@ def load_png(data: bytes) -> LoadedImage:
         )
 
     try:
-        with Image.open(io.BytesIO(data), formats=("PNG",)) as image:
+        with Image.open(io.BytesIO(_picture_only(data, structure)), formats=("PNG",)) as image:
             image.load()
             has_alpha = "A" in image.getbands() or "transparency" in image.info
             pixels = np.array(image.convert("RGBA" if has_alpha else "RGB"), dtype=np.uint8)

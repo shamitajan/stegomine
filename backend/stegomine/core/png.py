@@ -11,9 +11,23 @@ from ..errors import StegomineError
 SIGNATURE = b"\x89PNG\r\n\x1a\n"
 COLOR_TYPES = {0: "grayscale", 2: "RGB", 3: "palette", 4: "grayscale with alpha", 6: "RGBA"}
 
+# A real file has at most a few thousand chunks. The cap bounds memory for crafted files.
+MAX_CHUNKS = 50_000
+
+# The only chunks that decide pixel values.
+PICTURE_CHUNKS = ("IHDR", "PLTE", "tRNS", "IDAT", "IEND")
+
 # Chunks that change how colors are displayed. They are copied to generated images so
 # that the output looks the same as the original. Other metadata is not copied.
 DISPLAY_CHUNKS = (b"cHRM", b"gAMA", b"iCCP", b"sRGB", b"pHYs")
+
+
+@dataclass(frozen=True)
+class Chunk:
+    kind: str
+    offset: int
+    """Position of the chunk's data in the file."""
+    length: int
 
 
 @dataclass(frozen=True)
@@ -22,9 +36,14 @@ class PngStructure:
     height: int
     bit_depth: int
     color_type: int
-    chunk_types: tuple[str, ...]
+    interlaced: bool
+    chunks: tuple[Chunk, ...] = field(repr=False)
     trailing_bytes: int
     display_chunks: tuple[bytes, ...] = field(repr=False, default=())
+
+    @property
+    def chunk_types(self) -> tuple[str, ...]:
+        return tuple(chunk.kind for chunk in self.chunks)
 
 
 def _invalid(message: str) -> StegomineError:
@@ -39,7 +58,7 @@ def parse_structure(data: bytes) -> PngStructure:
     view = memoryview(data)
     position = len(SIGNATURE)
     header: tuple[int, ...] | None = None
-    names: list[str] = []
+    chunks: list[Chunk] = []
     display: list[bytes] = []
     has_pixels = False
 
@@ -64,7 +83,9 @@ def parse_structure(data: bytes) -> PngStructure:
         elif kind == b"IDAT":
             has_pixels = True
 
-        names.append(kind.decode("latin-1"))
+        chunks.append(Chunk(kind.decode("latin-1"), position + 8, length))
+        if len(chunks) > MAX_CHUNKS:
+            raise _invalid("The PNG file has too many chunks.")
         if kind in DISPLAY_CHUNKS:
             display.append(bytes(view[position:end]))
         position = end
@@ -81,7 +102,8 @@ def parse_structure(data: bytes) -> PngStructure:
         height=height,
         bit_depth=bit_depth,
         color_type=color_type,
-        chunk_types=tuple(names),
+        interlaced=header[6] == 1,
+        chunks=tuple(chunks),
         trailing_bytes=len(data) - position,
         display_chunks=tuple(display),
     )

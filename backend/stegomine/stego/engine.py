@@ -59,6 +59,7 @@ class Capacity:
 class Detection:
     headers: tuple[Header, ...]
     damaged: bool
+    unsupported_version: int | None = None
 
 
 def _body_region(sample_count: int, bits: int) -> tuple[int, int]:
@@ -150,6 +151,7 @@ def detect(rgb: np.ndarray) -> Detection:
     start_of_image = rgb.reshape(-1, 3)[: HEADER_BYTES * 8]
     headers: list[Header] = []
     damaged = False
+    unsupported: int | None = None
     for bits, mask in product(range(1, 5), range(7, 0, -1)):
         indexes = [i for i in range(3) if mask >> i & 1]
         needed = lsb.samples_needed(HEADER_BYTES, bits)
@@ -162,6 +164,9 @@ def detect(rgb: np.ndarray) -> Detection:
         except container.HeaderDamaged:
             damaged = True
             continue
+        except container.UnsupportedVersion as error:
+            unsupported = error.version
+            continue
         if header is None:
             continue
         _, room = _body_region(pixel_count * len(indexes), bits)
@@ -170,12 +175,19 @@ def detect(rgb: np.ndarray) -> Detection:
             damaged = True
             continue
         headers.append(header)
-    return Detection(tuple(headers), damaged)
+    return Detection(tuple(headers), damaged, unsupported)
 
 
 def extract(rgb: np.ndarray, password: str | None = None, index: int = 0) -> tuple[Header, Payload]:
     found = detect(rgb)
     if not found.headers:
+        if found.unsupported_version is not None:
+            raise StegomineError(
+                "unsupported_version",
+                "The payload was made by a different version of STEGOMINE.",
+                422,
+                version=found.unsupported_version,
+            )
         if found.damaged:
             raise container.corrupted()
         raise StegomineError(

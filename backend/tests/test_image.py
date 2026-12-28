@@ -1,6 +1,6 @@
 import numpy as np
 import pytest
-from conftest import chunk, noise, png_bytes, raw_png
+from conftest import chunk, noise, png_bytes, raw_png, with_chunks
 from PIL import Image
 
 from stegomine import config
@@ -128,3 +128,11 @@ def test_safe_filename_limits_length_and_keeps_extension():
     name = safe_filename("é" * 500 + ".pdf")
     assert len(name.encode()) <= 200
     assert name.endswith(".pdf")
+
+
+def test_damaged_metadata_does_not_stop_the_picture_from_opening():
+    pixels = noise()
+    png = with_chunks(png_bytes(pixels), (b"gAMA", b"\0"), (b"iCCP", b"bad"), (b"zTXt", b"bad"))
+    image = load_png(png)
+    assert np.array_equal(image.rgb, pixels)
+    assert image.data == png

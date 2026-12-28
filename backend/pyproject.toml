@@ -11,8 +11,10 @@ dependencies = [
   "cryptography>=44",
   "fastapi>=0.115",
   "numpy>=2.0",
+  "opencv-python-headless>=4.10",
   "pillow>=11",
   "python-multipart>=0.0.18",
+  "scipy>=1.14",
   "uvicorn>=0.32",
 ]
 
