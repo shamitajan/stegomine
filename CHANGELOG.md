@@ -1,0 +1,28 @@
+# Changelog
+
+## 1.0.0
+
+First complete version.
+
+### Hide and extract
+- Messages and files in PNG images, with channel, bit depth and placement settings
+- AES-256-GCM encryption with Argon2id keys
+- Automatic detection, integrity checks and byte-for-byte recovery
+
+### Analyze
+- Histograms, entropy, lowest-bit statistics, chi-square and sample pair analysis
+- Metadata, nonstandard sections and data after the end of the image
+- Channel and bit-plane views, difference maps and exact pixel values
+- MSE, PSNR, SSIM and changes by bit
+- HTML and JSON forensic reports
+
+### Fixed before release
+- A PNG with a second header could bypass the pixel limit and use over 1 GB of memory
+- The browser could keep bit-plane views of private images in its disk cache
+- Expired images stayed in memory until the next request
+- Statistical findings raised false alarms on most small photographs. They now need all color
+  channels to agree, and small images need stronger evidence
+- A damaged STEGOMINE header was reported as identified. It is now reported as suspected
+- Dropping a file beside an image slot replaced the application with that file
+- Recovered payloads stayed out of sight on small screens
+- A busy port ended in a technical error

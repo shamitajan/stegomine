@@ -13,7 +13,7 @@ Errors have one shape: `{"error": {"code", "message", "details"}}`.
 | `POST /images/{id}/embed` | Hide a payload and create a new image |
 | `POST /images/{id}/detect` | Look for STEGOMINE payloads |
 | `POST /images/{id}/extract` | Recover a payload |
-| `POST /images/{id}/analyze` | Statistics, metadata and findings |
+| `POST /images/{id}/analyze` | Statistics, metadata, findings and a summary |
 | `GET /images/{id}/view` | PNG of a `channel` (`RGB`, `R`, `G`, `B`) and optional `plane` (0 to 7) |
 | `GET /images/{id}/pixels` | Exact values of a block, up to 64 × 64 (`left`, `top`, `size`) |
 | `POST /compare` | Compare `original_id` with `suspect_id` |

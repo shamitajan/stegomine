@@ -2,57 +2,98 @@
 
 **Hide in Plain Sight. Discover What Lies Beneath.**
 
-STEGOMINE is a local steganography, encryption and digital forensics workstation.
-It brings hiding, recovering and investigating data in PNG images into one workspace.
+STEGOMINE is a steganography, encryption and digital forensics workstation that runs on your own
+computer. It hides messages and files inside PNG images, recovers them byte for byte, and
+investigates images for signs of hidden data, all in one workspace.
 
-## Status
+![The workspace after hiding an encrypted message](docs/images/hide.webp)
 
-Working now:
+## What it does
 
-- Hide text messages or any file in a PNG image
-- Choose color channels, 1 to 4 bits per channel, and sequential or scattered placement
-- See the exact capacity before hiding
-- Encrypt payloads with AES-256-GCM and an Argon2id key
-- Detect, verify, decrypt and recover STEGOMINE payloads byte for byte
-- Compare the original and stego images side by side, with a slider or as a difference map,
-  with MSE, PSNR and SSIM
-- View any color channel or bit plane, and read exact pixel values
-- Analyze histograms, entropy, lowest-bit statistics, chi-square and sample pair indicators,
-  PNG metadata and data after the end of the image
-- Save forensic reports as HTML or JSON
+**Hide**
+- Hides a message or any file in the lowest bits of a PNG image. The original is never changed.
+- Lets you choose color channels, 1 to 4 bits per channel, and sequential or scattered placement.
+- Shows the exact capacity before you start.
+- Encrypts with AES-256-GCM, using a key derived from your password with Argon2id.
 
-Not built yet: the algorithm playground.
+**Extract**
+- Finds STEGOMINE payloads automatically, whatever settings were used to hide them.
+- Verifies, decrypts and recovers the payload. Damage and wrong passwords are reported.
 
-Analysis results are indicators, not proof. Ordinary images can trigger them, and hidden data can
-avoid them. See [how often they are wrong](docs/analysis.md#how-often-the-indicators-are-wrong).
+**Analyze**
+- Shows RGB histograms, entropy, lowest-bit statistics, chi-square and sample pair analysis.
+- Reads PNG metadata, nonstandard sections and data after the end of the image.
+- Displays any color channel or bit plane, with exact pixel values.
+- Compares two images side by side, with a slider or as a difference map, with MSE, PSNR and SSIM.
+- Saves forensic reports as HTML or JSON.
+
+![Difference map and chi-square test](docs/images/difference.webp)
+
+![A bit plane with statistics and findings](docs/images/bit-planes.webp)
+
+## Read findings with care
+
+STEGOMINE separates three kinds of result:
+
+| Result | Meaning |
+| --- | --- |
+| **Confirmed** | A valid STEGOMINE header was read from the pixels |
+| **Suspected hidden data** | The file holds bytes that do not belong to the picture. They may be harmless |
+| **Statistical anomaly** | A measurement is unusual. This is not proof, and not a probability |
+
+In a test with 408 ordinary images, 12% showed a statistical anomaly although nothing was hidden.
+Small payloads are often missed. See the [full results](docs/analysis.md#evaluation).
 
 ## Install and run
 
-You need Python 3.11 or later and Node.js 22.15 or later.
-
-On Linux and macOS:
+You need [Python](https://www.python.org/downloads/) 3.11 or later and
+[Node.js](https://nodejs.org/) 22.15 or later. Get the code first:
 
 ```bash
-scripts/setup.sh
-scripts/start.sh
+git clone https://github.com/shamitajan/stegomine.git
+cd stegomine
 ```
 
-On Windows, in PowerShell:
+**Windows**, in PowerShell:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File scripts\setup.ps1
 powershell -ExecutionPolicy Bypass -File scripts\start.ps1
 ```
 
-Then open http://127.0.0.1:8000. Everything runs on your computer. Press Ctrl+C to stop.
+**Linux and macOS** (macOS 15 or later):
 
-Run the setup script again after updating to a new version.
+```bash
+scripts/setup.sh
+scripts/start.sh
+```
 
-## Encryption and steganography are different
+Open http://127.0.0.1:8000. Press Ctrl+C in the terminal to stop. To use another port, add
+`--port 8001` to the start command. Run the setup script again after an update.
 
-Steganography conceals that a payload exists. Encryption makes the payload unreadable
-without the password. An unencrypted payload can be read by anyone who has STEGOMINE.
-The STEGOMINE header is recognizable, so encryption does not hide that a payload is present.
+If something goes wrong, see [Troubleshooting](docs/troubleshooting.md).
+
+### Platform status
+
+| Platform | Status |
+| --- | --- |
+| Linux | Tested on Ubuntu 24.04 with Python 3.13, Node.js 22 and Chromium |
+| Windows | Not yet tested on a real Windows computer. The scripts were run with PowerShell 7 on Linux |
+| macOS | Not tested |
+| Firefox and Safari | Not tested |
+
+## How it works
+
+A local Python service does all image work. The interface in your browser talks only to it, and
+the service accepts connections only from your own computer.
+
+A payload is packed into a container with a 64-byte header and a SHA-256 digest, optionally
+encrypted, and written into the lowest bits of the chosen color channels. Changing the lowest bit
+changes a color value by at most 1 of 255, which the eye cannot see.
+
+**Steganography and encryption are different.** Steganography conceals that a payload exists.
+Encryption makes it unreadable. Anyone with STEGOMINE can read an unencrypted payload, and can
+see that an encrypted one is present.
 
 ## Limits
 
@@ -63,12 +104,15 @@ The STEGOMINE header is recognizable, so encryption does not hide that a payload
 | Text message | 1,000,000 bytes |
 | Session | 20 images or 512 MB in memory, removed an hour after last use |
 
-Converting, resizing or recompressing a stego image destroys its payload.
+- Converting, resizing or recompressing a stego image destroys its payload.
+- Payloads made by other steganography tools can raise findings but cannot be extracted.
+- The statistics target lowest-bit replacement. Other hiding methods were not tested.
+- STEGOMINE cannot hide the fact that its own header is present.
 
 ## Test
 
 ```bash
-npx --prefix frontend playwright install chromium   # first time only
+npm exec --prefix frontend -- playwright install chromium   # first time only
 scripts/test.sh
 ```
 
@@ -79,9 +123,23 @@ npm.cmd exec --prefix frontend -- playwright install chromium   # first time onl
 powershell -ExecutionPolicy Bypass -File scripts\test.ps1
 ```
 
+This runs the linter, the engine and API tests, the interface build and the browser tests.
+
 ## Documentation
 
-- [Analysis methods and their limits](docs/analysis.md)
+- [Architecture](docs/architecture.md)
+- [Hiding and recovering data](docs/steganography.md)
+- [Analysis methods and evaluation](docs/analysis.md)
 - [Payload format](docs/payload-format.md)
-- [Local API](docs/api.md)
 - [Security](docs/security.md)
+- [Local API](docs/api.md)
+- [Troubleshooting](docs/troubleshooting.md)
+- [Changelog](CHANGELOG.md)
+
+## License
+
+[MIT](LICENSE). The libraries and fonts that STEGOMINE installs have their own licenses. The
+interface fonts, Inter and IBM Plex Mono, use the SIL Open Font License 1.1.
+
+The coffee photograph in the screenshots is by Rachel Michetti, released under CC0 and distributed
+with scikit-image.

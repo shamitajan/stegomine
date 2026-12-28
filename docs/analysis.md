@@ -1,8 +1,16 @@
 # Analysis methods
 
 Every analysis reads the decoded pixels as RGB, 8 bits per channel. Transparency is ignored.
-Results are indicators. None of them proves that an image does or does not hold hidden data.
-The one exception is a valid STEGOMINE header, which identifies a STEGOMINE payload directly.
+
+## Three kinds of result
+
+- **Confirmed:** a valid STEGOMINE header was read. Its signature, checksum and every field match.
+- **Suspected hidden data:** the file holds bytes that do not belong to the picture, such as data
+  after the image, nonstandard sections or a damaged STEGOMINE header. They may be harmless.
+- **Statistical anomaly:** a measurement is unusual. It does not prove hidden data, and its value
+  is not the probability that data is hidden.
+
+Finding nothing does not show that an image is free of hidden data.
 
 ## Entropy
 
@@ -28,39 +36,75 @@ Pairs with a mean under 5 are skipped, and at least 16 pairs are required. The p
 calculated for 24 growing parts of the image, starting at the top left. There is no result for
 parts under 10,000 pixels, where the test cannot reject anything.
 
-- **Closer look:** p above 0.95 for any part.
-- **Mixed signals:** the same, but the sample pair estimate is under 40% of the size of that part.
+- **Anomaly:** p above 0.95 for some part in every channel, and a sample pair estimate of at least
+  40% of the size of that part.
+- **Mixed signals:** p above 0.95, without agreement from every channel and the estimate.
 - **Strength:** data stored in order from the top left.
 - **Weakness:** misses small scattered payloads. Smooth scenes can have even pairs naturally.
 
 ## Sample pair analysis
 
-The method of Dumitrescu, Wu and Wang (2003), on horizontal neighbors. It estimates the share of
-pixels whose lowest bit was replaced.
+The method of Dumitrescu, Wu and Wang (2003), on horizontal and vertical neighbors. It estimates
+the share of pixels whose lowest bit was replaced. Small images give less precise estimates, so
+the threshold is `50 ÷ √pixels`, kept between 5% and 25%.
 
-- **Closer look:** an estimate above 10% in any channel.
+- **Anomaly:** the estimate is above the threshold in every channel.
+- **Mixed signals:** it is above the threshold in only some channels. Data hidden in one channel
+  gives this result, but so does ordinary JPEG compression.
 - **Strength:** scattered data.
 - **Weakness:** often has no solution when nearly every lowest bit was replaced, and is less
   accurate for data stored in order.
 
-## How often the indicators are wrong
+## Evaluation
 
-Both thresholds were chosen with 26 ordinary sample images, mostly public test photographs, and
-the same images with random data added to the lowest bits of all three channels. The table counts
-images with at least one "closer look" from these two tests.
+The rules were set with one part of an image collection and measured on another part that was not
+used before. The measured part has 408 images:
 
-| Lowest bits replaced | Images flagged, of 26 |
-| --- | --- |
-| None | 6 (false alarms) |
-| 5%, scattered | 10 |
-| 10%, scattered | 25 |
-| 25%, scattered | 26 |
-| 5%, in order | 19 |
-| 10%, in order | 25 |
-| 50%, in order | 26 |
+- 300 small photographs (about 0.08 megapixels) from the TensorFlow flower collection, all JPEG
+- 108 wallpapers from Ubuntu packages, mostly JPEG and usually several megapixels. Images above 4
+  megapixels were cropped
 
-The thresholds were tuned on these same images, so other images will probably give worse results.
-Only lowest-bit replacement was tested. Other hiding methods were not.
+STEGOMINE hid random data in the lowest bit of all three channels. The table counts images with an
+anomaly in either test. The first row is false alarms. The others are correct detections.
+
+| Lowest bits used | Small photographs | Wallpapers | Together |
+| --- | --- | --- | --- |
+| None | 41 of 300 (14%) | 7 of 108 (6%) | 48 of 408 (12%) |
+| 1%, scattered | 43 (14%) | 9 (8%) | 52 (13%) |
+| 5%, scattered | 51 (17%) | 57 (53%) | 108 (26%) |
+| 10%, scattered | 95 (32%) | 105 (97%) | 200 (49%) |
+| 25%, scattered | 290 (97%) | 108 (100%) | 398 (98%) |
+| 50%, scattered | 300 (100%) | 108 (100%) | 408 (100%) |
+| 100%, scattered | 299 (100%) | 108 (100%) | 407 (100%) |
+| 1%, in order | 43 (14%) | 47 (44%) | 90 (22%) |
+| 5%, in order | 77 (26%) | 78 (72%) | 155 (38%) |
+| 10%, in order | 157 (52%) | 98 (91%) | 255 (62%) |
+| 25%, in order | 285 (95%) | 108 (100%) | 393 (96%) |
+| 50%, in order | 299 (100%) | 108 (100%) | 407 (100%) |
+| 100%, in order | 300 (100%) | 108 (100%) | 408 (100%) |
+| 10% of blue only, in order | 42 (14%) | 7 (6%) | 49 (12%) |
+| 10%, scattered, 2 bits | 82 (27%) | 90 (83%) | 172 (42%) |
+
+What this means:
+
+- An anomaly on its own says little. About one ordinary image in eight has one.
+- Payloads under about 10% of capacity are usually missed in small images.
+- Data in a single channel is not reported as an anomaly more often than an unchanged image. It
+  can only appear as mixed signals.
+- The STEGOMINE header was found in every image that had a payload, and in none that did not.
+
+A generated set of 40 images with flat colors, gradients, noise, patterns and text, from 16 × 16 to
+1600 × 900 pixels, gave 7 false alarms (18%). Artificial images break the assumptions of both tests.
+
+Not covered: photographs that were never compressed, other hiding methods, and payloads from other
+tools. Results for those may differ. Repeat the measurement with your own images:
+
+```bash
+cd backend
+.venv/bin/python tools/evaluate_detection.py photos=/path/to/images
+```
+
+On Windows, use `.venv\Scripts\python.exe`.
 
 ## Comparison
 

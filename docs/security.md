@@ -13,6 +13,7 @@
 
 - **Secrecy of the payload's existence:** the header is recognizable by design.
 - **Unencrypted payloads:** anyone with STEGOMINE can read or replace them.
+- **Payload size:** the size of an encrypted payload can be read from its header.
 - **Weak passwords:** Argon2id slows guessing but cannot save a guessable password.
 - **Other programs on your computer:** any local program can reach the local service.
 - **Memory:** passwords, keys and payloads are not written to disk by STEGOMINE, but Python
@@ -23,11 +24,40 @@
 - Passwords are sent only in request bodies. They are never stored or logged.
 - Validation errors never repeat submitted values.
 - Unexpected errors are logged by type and code location only.
-- Uploads stay in memory. Images are removed an hour after their last use, or when the service
-  stops.
+- Uploads stay in memory. Images are removed about an hour after their last use, or when the
+  service stops. The browser is told not to store them in its cache.
 - Recovered payloads are returned once and not kept by the service. STEGOMINE never opens or
   runs them. Recovered filenames are stripped of paths and control characters.
 - Damaged metadata cannot stop an image from opening, because only the parts that hold pixels
   reach the image decoder. Compressed metadata is expanded to at most 1 MB.
 - Forensic reports escape all text from files, contain no scripts and block outside content.
   They leave out payloads and passwords, but include filenames and image metadata.
+
+## Encryption
+
+| Item | Choice |
+| --- | --- |
+| Cipher | AES-256-GCM with the full 16-byte tag |
+| Key | Argon2id, 64 MiB, 3 passes, 4 lanes: the second recommended option of RFC 9106 |
+| Salt | 16 random bytes for every payload, so every payload has its own key |
+| Nonce | 12 random bytes for every payload. Nonce reuse would need the same key as well |
+| Associated data | The complete 64-byte header, so its settings cannot be altered unnoticed |
+
+Settings read from an image are checked before use, so a crafted image cannot demand more than
+256 MiB or 10 passes. A wrong password and an altered payload give the same error. The code uses the
+`cryptography` library, and tests compare it with published RFC and NIST vectors.
+
+## Review for version 1.0.0
+
+| Severity | Finding | Status |
+| --- | --- | --- |
+| High | A 1 MB PNG with a second header bypassed the pixel limit and used about 1.2 GB of memory | Fixed. Repeated headers are refused before decoding |
+| Medium | The browser could store bit-plane and difference views of private images on disk | Fixed. All responses forbid caching |
+| Low | Expired images stayed in memory until the next request | Fixed. Removed every minute |
+| Low | The page policy allowed inline styles | Fixed. Now refused |
+| Low | Installed package versions could change between setups | Fixed. Versions are pinned |
+| Information | CVE-2026-137940 affects ImageMath in Pillow 13.0.0, and had no fixed release | Not reachable. STEGOMINE does not use ImageMath and opens only PNG files |
+
+Checks made: about 690,000 randomly damaged PNG files without an unexpected error, decryption of a
+STEGOMINE payload with two unrelated libraries, `pip-audit`, `npm audit` and `bandit`. This was an
+internal review, not an independent audit.

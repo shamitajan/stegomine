@@ -1,0 +1,57 @@
+# Architecture
+
+```
+Browser (React)                    Python service on 127.0.0.1
+┌──────────────────────┐  HTTP     ┌───────────────────────────────────────┐
+│ controls  viewer     │ ───────►  │ api: security, routes, schemas, store │
+│ evidence  analysis   │ ◄───────  │   │                                   │
+└──────────────────────┘           │   ├─ core: PNG checks, pixels, views  │
+                                   │   ├─ stego: container, LSB, engine    │
+                                   │   ├─ crypto: Argon2id, AES-256-GCM    │
+                                   │   ├─ analysis: statistics, metadata   │
+                                   │   └─ forensics: comparison, reports   │
+                                   └───────────────────────────────────────┘
+```
+
+## Backend (`backend/stegomine`)
+
+| Part | Responsibility |
+| --- | --- |
+| `config.py` | Every limit, in one place |
+| `errors.py` | The one error type whose messages may be shown to a user |
+| `core/png.py` | Checks the PNG structure, checksums and limits before any decoding |
+| `core/image.py` | Decodes a PNG once into read-only pixels, and writes new PNG files |
+| `core/views.py` | Draws channels, bit planes and difference maps |
+| `stego/container.py` | The payload format: header, body, digest |
+| `stego/lsb.py` | Reads and writes bits, in order or scattered |
+| `stego/engine.py` | Hide, detect and extract. Combines the two modules above |
+| `crypto/cipher.py` | Key derivation and authenticated encryption |
+| `analysis/statistics.py` | Measurements only |
+| `analysis/findings.py` | What the measurements mean, with thresholds and wording |
+| `forensics/compare.py` | MSE, PSNR, SSIM and changed bits |
+| `forensics/report.py` | HTML and JSON reports |
+| `api/` | Request checks, routes, response shapes and the in-memory image store |
+
+The engines know nothing about HTTP, so each can be tested and used alone.
+
+**Life of an image.** The service checks the structure, decodes the pixels once and keeps them in
+memory under a random identifier. Every engine reads the same read-only array. Hiding creates a
+new image, and the new file is decoded again before it is offered, which proves that it opens.
+Analysis results are kept with the image, so the workspace and reports always agree.
+
+**Memory.** Large steps run at most two at a time. The store holds up to 20 images or 512 MB,
+drops the oldest first, and removes images an hour after their last use.
+
+## Frontend (`frontend/src`)
+
+| Part | Responsibility |
+| --- | --- |
+| `App.tsx` | Layout, and which operation and view are active |
+| `workspace/` | The open images, running tasks, session history and comparison |
+| `controls/` | Image slots and the Hide, Extract and Analyze forms |
+| `viewer/` | Zoom, comparison views, channel and bit-plane choice, pixel values |
+| `evidence/` | Capacity, payloads, findings, statistics and metadata |
+| `analysis/` | Charts. Loaded only after the first analysis |
+| `api/client.ts` | Every request, with its types |
+
+The interface calculates no results of its own. Every figure comes from the service.
