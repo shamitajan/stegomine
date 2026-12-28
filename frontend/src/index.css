@@ -1,0 +1,47 @@
+@import 'tailwindcss';
+
+@theme {
+  --font-sans: 'Inter Variable', system-ui, sans-serif;
+  --font-mono: 'IBM Plex Mono', ui-monospace, monospace;
+
+  --color-ground: #0e1012;
+  --color-panel: #15181b;
+  --color-raised: #1e2226;
+  --color-line: #2b3035;
+  --color-line-strong: #6c757d;
+  --color-ink: #e9ebec;
+  --color-muted: #a3abb2;
+  --color-ore: #e8a33d;
+  --color-ore-ink: #1c1304;
+  --color-good: #6cc391;
+  --color-bad: #f2867a;
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+  body {
+    background: var(--color-ground);
+    color: var(--color-ink);
+    font-size: 13px;
+    line-height: 1.45;
+  }
+  button:not(:disabled),
+  summary,
+  select {
+    cursor: pointer;
+  }
+  :focus-visible {
+    outline: 2px solid var(--color-ore);
+    outline-offset: 2px;
+  }
+}
+
+@utility checkerboard {
+  background-color: #17191c;
+  background-image: conic-gradient(#202327 25%, transparent 0 50%, #202327 0 75%, transparent 0);
+  background-size: 16px 16px;
+}
