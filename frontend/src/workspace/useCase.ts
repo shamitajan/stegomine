@@ -22,6 +22,7 @@ export function useCase() {
   const [active, setActive] = useState<Slot>('original')
   const [recovered, setRecovered] = useState<Recovered | null>(null)
   const [task, setTask] = useState<Task | null>(null)
+  const [notice, setNotice] = useState<string | null>(null)
   const [problem, setProblem] = useState<{ task: Task | 'start'; message: string } | null>(null)
 
   useEffect(() => {
@@ -37,6 +38,7 @@ export function useCase() {
   const run = useCallback(async (name: Task, action: () => Promise<void>): Promise<boolean> => {
     setTask(name)
     setProblem(null)
+    setNotice(null)
     try {
       await action()
       return true
@@ -72,6 +74,7 @@ export function useCase() {
         if (!images.original) return
         const image = await api.hide(images.original.image.id, request)
         place('suspect', { image, detection: await api.detect(image.id) })
+        setNotice(`Payload hidden in ${image.filename}. The original image is unchanged.`)
       }),
     [images.original, place, run],
   )
@@ -82,6 +85,7 @@ export function useCase() {
       return run('extract', async () => {
         if (!images.suspect) return
         setRecovered(await api.extract(images.suspect.image.id, password, index))
+        setNotice('Payload recovered.')
       })
     },
     [images.suspect, run],
@@ -97,6 +101,7 @@ export function useCase() {
           const evidence = current[slot]
           return evidence?.image.id === id ? { ...current, [slot]: { ...evidence, analysis } } : current
         })
+        setNotice(`Analysis of ${images[slot]!.image.filename} is complete.`)
       }),
     [images, run],
   )
@@ -106,6 +111,7 @@ export function useCase() {
       run('report', async () => {
         const { name, blob } = await api.report(id, originalId, format)
         saveBlob(blob, name)
+        setNotice(`Report ${name} is ready.`)
       }),
     [run],
   )
@@ -121,7 +127,7 @@ export function useCase() {
   )
 
   return {
-    limits, images, active, setActive, recovered, task, problem,
+    limits, notice, dismissNotice: useCallback(() => setNotice(null), []), images, active, setActive, recovered, task, problem,
     upload, open, close: (slot: Slot) => place(slot, null), hide, extract, analyze, report, forget,
   }
 }
@@ -136,3 +142,7 @@ export function comparisonBlocker(images: Case['images']): string | undefined {
   if (original.width !== suspect.width || original.height !== suspect.height)
     return 'The images must be the same size to compare them.'
 }
+
+/** What to call the examined image. "Stego" is a conclusion, so it needs a payload that was found. */
+export const suspectName = (images: Case['images']) =>
+  images.suspect && images.suspect.detection.status !== 'found' ? 'Suspected' : 'Stego'

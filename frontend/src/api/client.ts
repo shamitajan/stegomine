@@ -77,9 +77,11 @@ export interface ChannelStatistics {
   sample_pair_estimate: number | null
 }
 
+export type Level = 'confirmed' | 'suspected' | 'anomaly' | 'mixed' | 'ordinary' | 'no_result'
+
 export interface Finding {
   id: string
-  level: 'identified' | 'notable' | 'mixed' | 'ordinary' | 'no_result'
+  level: Level
   title: string
   measured: string
   rule: string
@@ -96,6 +98,7 @@ export interface Metadata {
 
 export interface Analysis {
   notice: string
+  summary: { level: Level; title: string; text: string }
   findings: Finding[]
   channels: ChannelStatistics[]
   metadata: Metadata

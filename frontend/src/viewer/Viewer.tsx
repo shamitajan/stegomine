@@ -1,8 +1,8 @@
-import { Maximize, Minus, Plus } from 'lucide-react'
+import { ImagePlus, LoaderCircle, Maximize, Minus, Plus } from 'lucide-react'
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent } from 'react'
 import { api, type DifferenceMode, type ImageInfo, type Quality } from '../api/client'
 import { Segmented } from '../ui/controls'
-import { comparisonBlocker, type Case, type Slot } from '../workspace/useCase'
+import { comparisonBlocker, suspectName, type Case, type Slot } from '../workspace/useCase'
 import { describeDifference, describeLens, NO_LENS, type Lens } from './lens'
 import { PixelReadout } from './PixelReadout'
 import type { Position } from './usePixels'
@@ -39,6 +39,11 @@ export function Viewer({ state, view, onView, lens, onLens, comparison }: Props)
   const [mode, setMode] = useState<DifferenceMode>('changed')
   const [pixel, setPixel] = useState<Position | null>(null)
   const drag = useRef<{ x: number; y: number } | null>(null)
+
+  const suspectLabel = suspectName(state.images)
+  const [over, setOver] = useState(false)
+  /** The slot that a dropped file would fill. Comparisons show two images, so they take none. */
+  const target: Slot | null = shown === 'original' || shown === 'suspect' ? shown : null
 
   const reference = shown === 'suspect' ? suspect : (original ?? suspect)
   const width = reference?.width ?? 0
@@ -147,7 +152,7 @@ export function Viewer({ state, view, onView, lens, onLens, comparison }: Props)
   )
   const tag = (text: string, side: 'left' | 'right') => (
     <span
-      className={`pointer-events-none absolute top-3 rounded bg-ground/85 px-2 py-1 text-xs ${side === 'left' ? 'left-3' : 'right-3'}`}
+      className={`pointer-events-none absolute top-3 z-1 max-w-[45%] truncate rounded bg-ground/85 px-2 py-1 text-xs ${side === 'left' ? 'left-3' : 'right-3'}`}
     >
       {text}
     </span>
@@ -155,7 +160,6 @@ export function Viewer({ state, view, onView, lens, onLens, comparison }: Props)
 
   const caption = !reference ? null : shown === 'difference' ? describeDifference(mode, comparison) : describeLens(lens)
   const single = shown === 'original' ? original : shown === 'suspect' ? suspect : undefined
-  const noImage = shown === 'original' ? 'No original image is open.' : 'No stego or suspected image is open.'
 
   return (
     <section aria-label="Image viewer" className="flex min-h-0 min-w-0 flex-1 flex-col bg-ground">
@@ -166,7 +170,7 @@ export function Viewer({ state, view, onView, lens, onLens, comparison }: Props)
             value={shown}
             options={[
               { value: 'original', label: 'Original' },
-              { value: 'suspect', label: 'Stego' },
+              { value: 'suspect', label: suspectLabel },
               { value: 'side', label: 'Side by side', disabled: cannotCompare },
               { value: 'slider', label: 'Slider', disabled: cannotCompare },
               { value: 'difference', label: 'Difference', disabled: cannotCompare },
@@ -245,11 +249,35 @@ export function Viewer({ state, view, onView, lens, onLens, comparison }: Props)
         onPointerUp={() => (drag.current = null)}
         onPointerCancel={() => (drag.current = null)}
         onPointerLeave={() => setPixel(null)}
+        onDragOver={(event) => {
+          event.preventDefault()
+          setOver(target !== null)
+        }}
+        onDragLeave={() => setOver(false)}
+        onDrop={(event) => {
+          event.preventDefault()
+          setOver(false)
+          const file = event.dataTransfer.files[0]
+          if (file && target && !state.task) void state.upload(target, file)
+        }}
         onKeyDown={onKeyDown}
       >
-        {single && picture(single, shown === 'original' ? 'Original' : 'Stego')}
+        {single && picture(single, shown === 'original' ? 'Original' : suspectLabel)}
+        {single && tag(`${shown === 'original' ? 'Original' : suspectLabel}: ${single.filename}`, 'left')}
         {!single && (shown === 'original' || shown === 'suspect') && (
-          <p className="absolute inset-0 grid place-items-center p-6 text-center text-muted">{noImage}</p>
+          <div className="absolute inset-0 grid place-items-center p-6 text-center">
+            <div className={`max-w-sm rounded-lg border border-dashed px-8 py-7 ${over ? 'border-ore bg-ore/10' : 'border-line-strong'}`}>
+              <ImagePlus aria-hidden className="mx-auto mb-3 size-7 text-muted" />
+              <p className="font-medium">
+                {shown === 'original' ? 'Drop a PNG here to hide data in it' : 'Drop a PNG here to examine it'}
+              </p>
+              <p className="mt-1 text-muted">
+                {shown === 'original'
+                  ? 'Or choose the original image in the controls. The file is never changed.'
+                  : 'Or choose a stego or suspected image in the controls.'}
+              </p>
+            </div>
+          </div>
         )}
         {shown === 'difference' &&
           original &&
@@ -262,21 +290,21 @@ export function Viewer({ state, view, onView, lens, onLens, comparison }: Props)
               {tag('Original', 'left')}
             </div>
             <div className="relative overflow-hidden">
-              {picture(suspect, 'Stego')}
-              {tag('Stego', 'right')}
+              {picture(suspect, suspectLabel)}
+              {tag(suspectLabel, 'right')}
             </div>
           </div>
         )}
         {shown === 'slider' && original && suspect && (
           <>
-            {picture(suspect, 'Stego')}
+            {picture(suspect, suspectLabel)}
             <div className="absolute inset-0 overflow-hidden" style={{ clipPath: `inset(0 ${100 - split}% 0 0)` }}>
               <div className="absolute inset-0 bg-ground" />
               {picture(original, 'Original')}
             </div>
             <div className="pointer-events-none absolute inset-y-0 w-0.5 bg-ore" style={{ left: `${split}%` }} />
             {tag('Original', 'left')}
-            {tag('Stego', 'right')}
+            {tag(suspectLabel, 'right')}
             <input
               type="range"
               aria-label="Comparison position"
@@ -295,7 +323,7 @@ export function Viewer({ state, view, onView, lens, onLens, comparison }: Props)
           {caption && <p aria-live="polite">{caption}</p>}
           <PixelReadout
             position={pixel}
-            images={shown === 'original' ? [['Original', original]] : shown === 'suspect' ? [['Stego', suspect]] : [['Original', original], ['Stego', suspect]]}
+            images={shown === 'original' ? [['Original', original]] : shown === 'suspect' ? [[suspectLabel, suspect]] : [['Original', original], [suspectLabel, suspect]]}
           />
         </div>
       )}
@@ -319,6 +347,12 @@ function Picture({ src, alt, style }: { src: string; alt: string; style: CSSProp
         className={`checkerboard absolute top-0 left-0 max-w-none origin-top-left select-none ${ready ? '' : 'opacity-40'}`}
         style={style}
       />
+      {!ready && (
+        <p className="absolute bottom-3 left-3 flex items-center gap-2 rounded bg-ground/85 px-2 py-1 text-xs">
+          <LoaderCircle aria-hidden className="size-3.5 animate-spin" />
+          Drawing the view
+        </p>
+      )}
       {ready && done.failed && (
         <p role="alert" className="absolute inset-0 grid place-items-center bg-ground p-6 text-center text-bad">
           This view could not be loaded. The image may have left the session. Open it again.

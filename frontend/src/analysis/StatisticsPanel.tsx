@@ -157,8 +157,8 @@ function Planes({ channels, onPlane }: { channels: ChannelStatistics[]; onPlane:
     ...Object.fromEntries(channels.map((item) => [item.channel, item.planes[plane]!.transitions])),
   }))
   return (
-    <div className="grid h-full gap-4 lg:grid-cols-2">
-      <figure className="flex min-h-44 min-w-0 flex-col">
+    <div className="grid gap-4 lg:grid-cols-2">
+      <figure className="flex h-56 min-w-0 flex-col max-lg:h-44">
         <figcaption className="pb-1 text-xs text-muted">
           Neighboring pixels whose bits differ. Random bits differ about half the time.
         </figcaption>
@@ -176,7 +176,7 @@ function Planes({ channels, onPlane }: { channels: ChannelStatistics[]; onPlane:
           </ResponsiveContainer>
         </div>
       </figure>
-      <table className="h-fit w-full text-right tabular-nums">
+      <table className="h-fit w-full text-right whitespace-nowrap tabular-nums">
         <caption className="pb-1 text-left text-xs text-muted">Bits set to 1 / packed entropy, of 8</caption>
         <thead className="text-muted">
           <tr>
@@ -190,8 +190,8 @@ function Planes({ channels, onPlane }: { channels: ChannelStatistics[]; onPlane:
           {planes.map((plane) => (
             <tr key={plane} className="border-t border-line">
               <th scope="row" className="text-left font-normal">
-                <button type="button" className="rounded py-0.5 underline decoration-line-strong underline-offset-2 hover:decoration-ore" onClick={() => onPlane(plane)}>
-                  Show bit {plane}
+                <button type="button" aria-label={`Show bit ${plane}`} className="rounded py-0.5 underline decoration-line-strong underline-offset-2 hover:decoration-ore" onClick={() => onPlane(plane)}>
+                  Bit {plane}
                 </button>
               </th>
               {channels.map((item) => (

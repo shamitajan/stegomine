@@ -1,9 +1,9 @@
-import { ImagePlus, LoaderCircle, X } from 'lucide-react'
+import { ImagePlus, LoaderCircle, Lock, LockOpen, ShieldQuestion, X } from 'lucide-react'
 import { useState } from 'react'
 import { api } from '../api/client'
 import { bytes, count } from '../ui/format'
 import { Problem } from '../ui/controls'
-import type { Case, Slot } from '../workspace/useCase'
+import type { Case, Evidence, Slot } from '../workspace/useCase'
 
 const COPY = {
   original: { title: 'Original image', empty: 'Open the image to hide data in' },
@@ -12,9 +12,18 @@ const COPY = {
 
 export function ImageSlot({ slot, state }: { slot: Slot; state: Case }) {
   const [over, setOver] = useState(false)
-  const image = state.images[slot]?.image
+  const evidence = state.images[slot]
+  const image = evidence?.image
   const busy = state.task === `upload-${slot}`
   const { title, empty } = COPY[slot]
+  const heading =
+    slot === 'original' || !evidence
+      ? title
+      : image?.embed
+        ? 'Stego image, created here'
+        : evidence.detection.status === 'found'
+          ? 'Stego image'
+          : 'Suspected image'
 
   const accept = (files: FileList | null) => {
     const file = files?.[0]
@@ -23,7 +32,7 @@ export function ImageSlot({ slot, state }: { slot: Slot; state: Case }) {
 
   return (
     <div className="space-y-2">
-      <div className="text-muted">{title}</div>
+      <div className="text-muted">{heading}</div>
       <div
         onDragOver={(event) => {
           event.preventDefault()
@@ -52,6 +61,7 @@ export function ImageSlot({ slot, state }: { slot: Slot; state: Case }) {
                 ? `${count(image.width)} × ${count(image.height)}, ${bytes(image.file_bytes)}`
                 : 'PNG, drop it here or browse'}
             </span>
+            {evidence && !busy && <PayloadStatus evidence={evidence} />}
           </span>
           <input
             type="file"
@@ -79,5 +89,35 @@ export function ImageSlot({ slot, state }: { slot: Slot; state: Case }) {
       </div>
       {state.problem?.task === `upload-${slot}` && <Problem>{state.problem.message}</Problem>}
     </div>
+  )
+}
+
+/** Whether this image holds a payload and whether it is encrypted, visible at all times. */
+function PayloadStatus({ evidence: { detection } }: { evidence: Evidence }) {
+  const [first] = detection.payloads
+  if (!first) {
+    const text = {
+      found: '',
+      none: 'No STEGOMINE payload',
+      damaged: 'Damaged STEGOMINE payload',
+      unsupported: 'Payload from another version',
+    }[detection.status]
+    return (
+      <span className={`flex items-center gap-1.5 text-xs ${detection.status === 'none' ? 'text-muted' : 'text-ore'}`}>
+        {detection.status !== 'none' && <ShieldQuestion aria-hidden className="size-3.5 shrink-0" />}
+        {text}
+      </span>
+    )
+  }
+  const encrypted = detection.payloads.every((payload) => payload.encrypted)
+  const Icon = encrypted ? Lock : LockOpen
+  const many = detection.payloads.length > 1
+  return (
+    <span className="flex items-center gap-1.5 text-xs text-ore">
+      <Icon aria-hidden className="size-3.5 shrink-0" />
+      {many
+        ? `${detection.payloads.length} payloads`
+        : `${encrypted ? 'Encrypted' : 'Unencrypted'} ${first.payload_type === 'text' ? 'message' : 'file'}`}
+    </span>
   )
 }

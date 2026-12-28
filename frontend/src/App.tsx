@@ -1,5 +1,5 @@
-import { History, PanelLeft, PanelRight } from 'lucide-react'
-import { lazy, Suspense, useState } from 'react'
+import { CircleCheck, History, PanelLeft, PanelRight, X } from 'lucide-react'
+import { lazy, Suspense, useEffect, useState } from 'react'
 import { AnalyzeForm } from './controls/AnalyzeForm'
 import { ExtractForm } from './controls/ExtractForm'
 import { HideForm } from './controls/HideForm'
@@ -41,6 +41,17 @@ export function App() {
     if (view === 'original' || view === 'suspect') setView(state.active)
   }
 
+  // Without this, a file dropped beside an image slot would replace the whole application.
+  useEffect(() => {
+    const block = (event: DragEvent) => event.preventDefault()
+    window.addEventListener('dragover', block)
+    window.addEventListener('drop', block)
+    return () => {
+      window.removeEventListener('dragover', block)
+      window.removeEventListener('drop', block)
+    }
+  }, [])
+
   const drawerClass = (name: 'controls' | 'evidence') =>
     `scroll-pb-28 overflow-y-auto bg-panel max-lg:absolute max-lg:inset-y-0 max-lg:z-10 max-lg:w-[min(320px,88vw)] max-lg:shadow-2xl ${
       drawer === name ? '' : 'max-lg:hidden'
@@ -51,7 +62,8 @@ export function App() {
       <header className="flex items-center gap-3 border-b border-line bg-panel px-4 py-2.5">
         <img src="/favicon.svg" alt="" className="size-6" />
         <h1 className="text-[15px] font-semibold tracking-wide">STEGOMINE</h1>
-        <p className="text-muted max-md:hidden">Hide in Plain Sight. Discover What Lies Beneath.</p>
+        {!state.notice && <p className="text-muted max-md:hidden">Hide in Plain Sight. Discover What Lies Beneath.</p>}
+        <Notice text={state.notice} onDismiss={state.dismissNotice} />
         <nav aria-label="Workspace" className="ml-auto flex items-center gap-1">
           <HeaderButton
             icon={PanelLeft}
@@ -73,7 +85,12 @@ export function App() {
 
       {state.problem?.task === 'start' && (
         <div className="p-3">
-          <Problem>{state.problem.message}</Problem>
+          <Problem>
+            {state.problem.message}{' '}
+            <button type="button" className="underline underline-offset-2" onClick={() => location.reload()}>
+              Try again
+            </button>
+          </Problem>
         </div>
       )}
 
@@ -108,7 +125,7 @@ export function App() {
               }}
             />
           )}
-          {operation === 'extract' && <ExtractForm key={suspectId ?? 'none'} state={state} />}
+          {operation === 'extract' && <ExtractForm key={suspectId ?? 'none'} state={state} onRecovered={() => setDrawer('evidence')} />}
           {operation === 'analyze' && <AnalyzeForm state={state} onAnalyzed={() => setDrawer('evidence')} />}
         </aside>
 
@@ -142,6 +159,31 @@ export function App() {
             if (operation !== 'analyze') setOperation(slot === 'original' ? 'hide' : 'extract')
           }}
         />
+      )}
+    </div>
+  )
+}
+
+/** Says that an action worked. The result itself stays visible in the workspace. */
+function Notice({ text, onDismiss }: { text: string | null; onDismiss: () => void }) {
+  useEffect(() => {
+    if (!text) return
+    const timer = setTimeout(onDismiss, 8000)
+    return () => clearTimeout(timer)
+  }, [text, onDismiss])
+  return (
+    <div
+      role="status"
+      className="min-w-0 max-md:pointer-events-none max-md:fixed max-md:inset-x-3 max-md:bottom-3 max-md:z-30"
+    >
+      {text && (
+        <p className="flex items-center gap-2 rounded border border-good/50 bg-panel px-2.5 py-1 text-good">
+          <CircleCheck aria-hidden className="size-4 shrink-0" />
+          <span className="min-w-0 truncate max-md:whitespace-normal">{text}</span>
+          <button type="button" aria-label="Dismiss message" className="pointer-events-auto rounded p-0.5 hover:bg-raised" onClick={onDismiss}>
+            <X aria-hidden className="size-3.5" />
+          </button>
+        </p>
       )}
     </div>
   )

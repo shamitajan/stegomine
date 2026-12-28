@@ -112,7 +112,7 @@ test('viewer keeps comparison unavailable until both images fit it', async ({ pa
   await expect(slider).toBeEnabled()
   await choose(page, 'Side by side')
   await expect(page.getByAltText('Original: valley.png')).toBeVisible()
-  await expect(page.getByAltText('Stego: copy.png')).toBeVisible()
+  await expect(page.getByAltText('Suspected: copy.png')).toBeVisible()
 
   const zoom = page.getByLabel('Zoom level')
   const before = parseInt(await zoom.innerText())
@@ -128,12 +128,12 @@ test('session history reopens and removes images', async ({ page }) => {
   await page.getByRole('button', { name: 'History', exact: true }).click()
   const row = page.getByRole('listitem').filter({ hasText: 'history-check.png' })
   await row.getByRole('button', { name: 'Examine' }).click()
-  await expect(page.getByAltText('Stego: history-check.png')).toBeVisible()
+  await expect(page.getByAltText('Suspected: history-check.png')).toBeVisible()
   await page.getByRole('button', { name: 'History', exact: true }).click()
   await row.getByRole('button', { name: 'Remove history-check.png' }).click()
   await expect(row).toHaveCount(0)
   await page.getByRole('button', { name: 'Close history' }).click()
-  await expect(page.getByAltText('Stego: history-check.png')).toHaveCount(0)
+  await expect(page.getByAltText('Suspected: history-check.png')).toHaveCount(0)
 })
 
 test('small screens reach every panel', async ({ page }) => {

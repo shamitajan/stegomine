@@ -1,27 +1,54 @@
-import { CircleCheck, CircleHelp, Eye, Pickaxe } from 'lucide-react'
-import type { Analysis, Finding } from '../api/client'
+import { Activity, CircleCheck, CircleHelp, Eye, Pickaxe } from 'lucide-react'
+import type { Analysis, Finding, Level } from '../api/client'
 import { Facts, Section } from '../ui/controls'
 import { bytes, CHANNEL_NAMES, count } from '../ui/format'
 
-const LEVELS: Record<Finding['level'], { label: string; icon: typeof Eye; tone: string }> = {
-  identified: { label: 'Identified', icon: Pickaxe, tone: 'text-ore' },
-  notable: { label: 'Worth a closer look', icon: Eye, tone: 'text-ore' },
+const LEVELS: Record<Level, { label: string; icon: typeof Eye; tone: string }> = {
+  confirmed: { label: 'Confirmed', icon: Pickaxe, tone: 'text-ore' },
+  suspected: { label: 'Suspected hidden data', icon: Eye, tone: 'text-ore' },
+  anomaly: { label: 'Statistical anomaly', icon: Activity, tone: 'text-ink' },
   mixed: { label: 'Mixed signals', icon: CircleHelp, tone: 'text-ink' },
   ordinary: { label: 'Nothing unusual', icon: CircleCheck, tone: 'text-muted' },
   no_result: { label: 'No result', icon: CircleHelp, tone: 'text-muted' },
 }
 
 export function AnalysisSections({ analysis }: { analysis: Analysis }) {
-  const { channels, metadata } = analysis
+  const { channels, metadata, summary } = analysis
+  const { icon: Icon, tone } = LEVELS[summary.level]
   return (
     <>
       <Section title="Findings">
+        <div className="rounded border border-line-strong/60 bg-ground p-3">
+          <p className={`flex items-center gap-2 font-semibold ${tone}`}>
+            <Icon aria-hidden className="size-4 shrink-0" />
+            {summary.title}
+          </p>
+          <p className="mt-1">{summary.text}</p>
+        </div>
         <p className="text-xs text-muted">{analysis.notice}</p>
         <ul className="divide-y divide-line">
           {analysis.findings.map((finding) => (
             <FindingItem key={finding.id} finding={finding} />
           ))}
         </ul>
+        <details className="text-xs">
+          <summary className="text-muted hover:text-ink">How to read these labels</summary>
+          <dl className="mt-1.5 space-y-1.5">
+            {(
+              [
+                ['Confirmed', 'A valid STEGOMINE header was read from the pixels.'],
+                ['Suspected hidden data', 'The file holds bytes that do not belong to the picture. They may be harmless.'],
+                ['Statistical anomaly', 'A measurement is unusual. Ordinary images often cause this too.'],
+                ['Mixed signals', 'Only part of the evidence points to a change.'],
+              ] as const
+            ).map(([name, meaning]) => (
+              <div key={name}>
+                <dt className="font-medium">{name}</dt>
+                <dd className="text-muted">{meaning}</dd>
+              </div>
+            ))}
+          </dl>
+        </details>
       </Section>
 
       <Section title="Channel statistics">

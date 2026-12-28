@@ -34,7 +34,7 @@ function Values({ label, imageId, position }: { label: string | null; imageId: s
   const values = usePixel(imageId, position)
   return (
     <div className="flex h-5 gap-x-3">
-      {label && <span className="w-14">{label}</span>}
+      {label && <span className="w-16">{label}</span>}
       {values && [...'RGB'].map((name, index) => (
         <span key={name} className="font-mono text-ink">
           <span className="text-muted">{name}</span> {String(values[index]).padStart(3, '\u2007')}{' '}

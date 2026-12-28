@@ -1,6 +1,6 @@
 import { FileJson, FileText } from 'lucide-react'
 import { Button, Field, Problem, Section, Segmented } from '../ui/controls'
-import { comparisonBlocker, type Case, type Slot } from '../workspace/useCase'
+import { comparisonBlocker, suspectName, type Case, type Slot } from '../workspace/useCase'
 
 export function AnalyzeForm({ state, onAnalyzed }: { state: Case; onAnalyzed: () => void }) {
   const { images, task, problem } = state
@@ -22,7 +22,7 @@ export function AnalyzeForm({ state, onAnalyzed }: { state: Case; onAnalyzed: ()
             value={target}
             options={[
               { value: 'original', label: 'Original', disabled: images.original ? undefined : 'No original image is open.' },
-              { value: 'suspect', label: 'Stego', disabled: images.suspect ? undefined : 'No stego image is open.' },
+              { value: 'suspect', label: suspectName(images), disabled: images.suspect ? undefined : 'No stego or suspected image is open.' },
             ]}
             onChange={state.setActive}
           />
@@ -50,7 +50,7 @@ export function AnalyzeForm({ state, onAnalyzed }: { state: Case; onAnalyzed: ()
         <Section title="Forensic report">
           <p className="text-xs text-muted">
             {compared
-              ? 'Covers the stego image and its comparison with the original.'
+              ? 'Covers this image and its comparison with the original.'
               : target === 'suspect'
                 ? 'Covers this image only. Open an original of the same size to include a comparison.'
                 : 'Covers the original image only.'}{' '}

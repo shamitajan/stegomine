@@ -108,7 +108,7 @@ test('analysis shows indicators, charts and the matching reports', async ({ page
   const findings = page.getByRole('region', { name: 'Findings' })
   await expect(findings.getByText(/indicators, not proof/)).toBeVisible()
   await expect(findings.getByText('STEGOMINE payload present')).toBeVisible()
-  await expect(findings.getByText('Worth a closer look').first()).toBeVisible()
+  await expect(findings.getByText('Statistical anomaly', { exact: true }).first()).toBeVisible()
   await findings.getByText('What this means').nth(1).click()
   await expect(findings.getByText('Innocent explanation:').nth(1)).toBeVisible()
 

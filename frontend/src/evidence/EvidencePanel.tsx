@@ -4,7 +4,7 @@ import { api, type Capacity, type Quality, type Recovered } from '../api/client'
 import { Button, Facts, Section } from '../ui/controls'
 import { bytes, count, describeSettings, percent } from '../ui/format'
 import { saveBlob } from '../ui/save'
-import type { Case, Operation } from '../workspace/useCase'
+import { suspectName, type Case, type Operation } from '../workspace/useCase'
 import { AnalysisSections } from './AnalysisSections'
 import { ComparisonFacts } from './ComparisonFacts'
 
@@ -19,7 +19,17 @@ interface Props {
 export function EvidencePanel({ state, operation, capacity, payloadSize, comparison }: Props) {
   const evidence = state.images[state.active] ?? state.images.original ?? state.images.suspect
   if (!evidence) {
-    return <p className="p-4 text-muted">Open an image to see its details, capacity and any payload.</p>
+    return (
+      <div className="space-y-3 p-4 text-muted">
+        <h2 className="text-[13px] font-semibold text-ink">Evidence</h2>
+        <p>What STEGOMINE learns about your images appears here:</p>
+        <ul className="list-disc space-y-1 pl-4">
+          <li>Image details and how much data fits</li>
+          <li>Hidden and recovered payloads</li>
+          <li>Analysis findings and comparisons</li>
+        </ul>
+      </div>
+    )
   }
   const { image, detection } = evidence
   const made = image.embed
@@ -36,7 +46,7 @@ export function EvidencePanel({ state, operation, capacity, payloadSize, compari
       )}
 
       {operation === 'analyze' && comparison && (
-        <Section title="Original and stego">
+        <Section title={`Original and ${suspectName(state.images).toLowerCase()}`}>
           <ComparisonFacts comparison={comparison} />
         </Section>
       )}

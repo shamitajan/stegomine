@@ -4,7 +4,7 @@ import type { Case } from '../workspace/useCase'
 import { PasswordInput } from './PasswordInput'
 
 /** Mounted fresh for each image, so a password never carries over to another one. */
-export function ExtractForm({ state }: { state: Case }) {
+export function ExtractForm({ state, onRecovered }: { state: Case; onRecovered: () => void }) {
   const [password, setPassword] = useState('')
   const [index, setIndex] = useState(0)
   const detection = state.images.suspect?.detection
@@ -12,9 +12,9 @@ export function ExtractForm({ state }: { state: Case }) {
 
   return (
     <form
-      onSubmit={(event) => {
+      onSubmit={async (event) => {
         event.preventDefault()
-        if (payload && !state.task) void state.extract(payload.encrypted ? password : null, index)
+        if (payload && !state.task && (await state.extract(payload.encrypted ? password : null, index))) onRecovered()
       }}
     >
       <Section title="Recovery">
