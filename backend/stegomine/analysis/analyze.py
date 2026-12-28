@@ -6,7 +6,7 @@ from dataclasses import dataclass
 
 from ..core.image import LoadedImage
 from ..stego.engine import Detection, detect
-from .findings import Finding, interpret
+from .findings import Finding, Summary, interpret, summarize
 from .metadata import Metadata, inspect
 from .statistics import ChannelStatistics, measure
 
@@ -17,10 +17,12 @@ class Analysis:
     metadata: Metadata
     detection: Detection
     findings: tuple[Finding, ...]
+    summary: Summary
 
 
 def analyze(image: LoadedImage) -> Analysis:
     channels = measure(image.rgb)
     metadata = inspect(image)
     detection = detect(image.rgb)
-    return Analysis(channels, metadata, detection, interpret(channels, metadata, detection))
+    findings = interpret(channels, metadata, detection)
+    return Analysis(channels, metadata, detection, findings, summarize(findings))

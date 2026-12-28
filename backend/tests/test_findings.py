@@ -6,7 +6,13 @@ import pytest
 from conftest import PASSWORD, noise, photo, png_bytes, with_chunks
 
 from stegomine.analysis.analyze import analyze
-from stegomine.analysis.findings import NOTICE
+from stegomine.analysis.findings import (
+    NOTICE,
+    PAIR_MAXIMUM,
+    PAIR_MINIMUM,
+    pair_threshold,
+)
+from stegomine.analysis.statistics import measure
 from stegomine.core.image import load_png
 from stegomine.stego import container, lsb
 from stegomine.stego.container import Payload, PayloadType
@@ -38,13 +44,13 @@ def test_image_with_uneven_value_pairs():
 def test_sequential_payload_raises_the_chi_square_indicator():
     stego = embed(photo(), random_file(14_000), EmbedSettings("RGB", 1))
     found = findings(stego)
-    assert found["stegomine_payload"].level == "identified"
-    assert found["chi_square"].level == "notable"
+    assert found["stegomine_payload"].level == "confirmed"
+    assert found["chi_square"].level == "anomaly"
 
 
 def test_scattered_payload_raises_the_sample_pair_indicator():
     found = findings(embed(photo(), random_file(9_000), EmbedSettings("RGB", 1, True)))
-    assert found["sample_pairs"].level == "notable"
+    assert found["sample_pairs"].level == "anomaly"
 
 
 def test_payload_from_another_tool_is_only_an_indicator():
@@ -52,7 +58,7 @@ def test_payload_from_another_tool_is_only_an_indicator():
     bits = np.random.default_rng(4).integers(0, 2, pixels.shape, dtype=np.uint8)
     pixels[:140] = pixels[:140] & 0xFE | bits[:140]
     found = findings(pixels)
-    assert found["chi_square"].level == "notable"
+    assert found["chi_square"].level == "anomaly"
     assert "stegomine_payload" not in found
 
 
@@ -74,7 +80,7 @@ def test_solid_image_has_no_statistical_alarm():
 def test_file_structure():
     png = with_chunks(png_bytes(noise()), (b"stEg", b"12345")) + b"PK\x03\x04"
     found = findings(None, png)
-    assert found["trailing_data"].level == "notable"
+    assert found["trailing_data"].level == "suspected"
     assert found["trailing_data"].measured.startswith("4 bytes, recognized as ZIP")
     assert found["unknown_chunks"].measured == "stEg (5 bytes)"
 
@@ -93,7 +99,7 @@ def test_unreadable_headers(cover, version, fix_checksum, title):
     raw[60:] = struct.pack(">I", zlib.crc32(raw[:60])) if fix_checksum else b"\0\0\0\0"
     lsb.write(cover.reshape(-1), bytes(raw), 1, lsb.Placement(0, 512, None))
     finding = findings(cover)["stegomine_payload"]
-    assert (finding.level, finding.title) == ("identified", title)
+    assert (finding.level, finding.title) == ("suspected", title)
 
 
 def test_wording_never_claims_proof():
@@ -104,3 +110,31 @@ def test_wording_never_claims_proof():
             text = f"{finding.title} {finding.measured} {finding.meaning}".lower()
             assert not any(word in text for word in ("proves", "confirms", "definitely", "clean"))
     assert "not proof" in NOTICE
+
+
+def test_data_in_one_channel_only_gives_mixed_signals():
+    found = findings(embed(photo(), random_file(4_500), EmbedSettings("B", 1, True)))
+    assert found["sample_pairs"].level == "mixed"
+    assert "blue" in found["sample_pairs"].measured.lower()
+
+
+def test_small_images_need_a_higher_pair_estimate():
+    small, large = measure(photo(100, 100)), measure(photo(1200, 1000))
+    assert pair_threshold(small) == PAIR_MAXIMUM
+    assert pair_threshold(large) == PAIR_MINIMUM
+    assert pair_threshold(measure(photo(400, 400))) == pytest.approx(0.125)
+
+
+def test_summary_names_the_strongest_evidence():
+    def level(pixels, extra=b""):
+        return analyze(load_png(png_bytes(pixels) + extra)).summary.level
+
+    plain = photo() & 0xFC | 1
+    stego = embed(photo(), random_file(14_000), EmbedSettings())
+    bits = np.random.default_rng(4).integers(0, 2, (240, 320, 3), dtype=np.uint8)
+    assert level(plain) == "ordinary"
+    assert level(photo() & 0xFE | bits) == "anomaly"
+    assert level(photo() & 0xFE | bits, b"PK") == "suspected"
+    assert level(stego, b"PK") == "confirmed"
+    ordinary = analyze(load_png(png_bytes(plain))).summary
+    assert "does not rule it out" in ordinary.text

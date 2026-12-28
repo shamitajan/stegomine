@@ -117,11 +117,11 @@ def _planes(values: np.ndarray) -> tuple[PlaneStatistics, ...]:
 
 
 def sample_pair_estimate(values: np.ndarray) -> float | None:
-    """Dumitrescu, Wu and Wang's sample pair analysis on horizontal neighbors."""
+    """Dumitrescu, Wu and Wang's sample pair analysis on horizontal and vertical neighbors."""
     x = y = z = w = pairs = 0
-    for top in range(0, values.shape[0], _ROWS):
-        block = values[top : top + _ROWS].astype(np.int16)
-        u, v = block[:, :-1], block[:, 1:]
+
+    def count(u: np.ndarray, v: np.ndarray) -> None:
+        nonlocal x, y, z, w, pairs
         even = (v & 1) == 0
         less, greater = u < v, u > v
         x += int(np.count_nonzero((even & less) | (~even & greater)))
@@ -129,6 +129,13 @@ def sample_pair_estimate(values: np.ndarray) -> float | None:
         z += int(np.count_nonzero(u == v))
         w += int(np.count_nonzero((u ^ v) == 1))
         pairs += u.size
+
+    for top in range(0, values.shape[0], _ROWS):
+        block = values[top : top + _ROWS]
+        count(block[:, :-1], block[:, 1:])
+        # One row of overlap keeps the vertical pairs that cross a block edge.
+        block = values[top : top + _ROWS + 1]
+        count(block[:-1], block[1:])
     a = (w + z) / 2
     b = 2 * x - pairs
     c = y - x

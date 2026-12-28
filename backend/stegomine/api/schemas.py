@@ -229,8 +229,15 @@ class FindingOut(Out):
     innocent_explanation: str
 
 
+class SummaryOut(Out):
+    level: Level
+    title: str
+    text: str
+
+
 class AnalysisOut(BaseModel):
     notice: str
+    summary: SummaryOut
     findings: list[FindingOut]
     channels: list[ChannelOut]
     metadata: MetadataOut
@@ -240,6 +247,7 @@ class AnalysisOut(BaseModel):
     def of(cls, analysis: Analysis) -> AnalysisOut:
         return cls(
             notice=NOTICE,
+            summary=SummaryOut.model_validate(analysis.summary),
             findings=[FindingOut.model_validate(item) for item in analysis.findings],
             channels=[ChannelOut.model_validate(item) for item in analysis.channels],
             metadata=MetadataOut.model_validate(analysis.metadata),

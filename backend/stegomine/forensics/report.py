@@ -22,8 +22,9 @@ from ..stego.engine import EmbedSettings
 from .compare import Comparison
 
 LEVELS = {
-    "identified": "Identified",
-    "notable": "Worth a closer look",
+    "confirmed": "Confirmed",
+    "suspected": "Suspected hidden data",
+    "anomaly": "Statistical anomaly",
     "mixed": "Mixed signals",
     "ordinary": "Nothing unusual",
     "no_result": "No result",
@@ -35,7 +36,7 @@ METHODS = [
     "Shannon entropy of pixel values and of packed bit planes.",
     "Chi-square test on pairs of values (Westfeld and Pfitzmann, 1999), over growing parts of "
     "the image from the top left.",
-    "Sample pair analysis on horizontal neighbors (Dumitrescu, Wu and Wang, 2003).",
+    "Sample pair analysis on neighboring pixels (Dumitrescu, Wu and Wang, 2003).",
     "MSE and PSNR over all RGB values. SSIM with an 11 by 11 Gaussian window "
     "(Wang and others, 2004).",
 ]
@@ -82,6 +83,7 @@ def collect(
         "created_at": (now or datetime.now(UTC)).isoformat(timespec="seconds"),
         "notice": NOTICE,
         "image": _properties(filename, image),
+        "summary": asdict(analysis.summary),
         "findings": [asdict(item) for item in analysis.findings],
         "payloads": [
             {
@@ -210,7 +212,7 @@ dl{display:grid;grid-template-columns:200px minmax(0,1fr);gap:4px 16px;margin:0}
 dd{margin:0;overflow-wrap:anywhere}
 .finding{border-top:1px solid #dcdfe1;padding:12px 0;break-inside:avoid}.finding p{margin:4px 0}
 .level{float:right;border:1px solid #8a8f94;border-radius:4px;padding:1px 8px;margin-left:12px}
-.notable,.identified{background:#8a5a00;border-color:#8a5a00;color:#fff}
+.confirmed,.suspected,.anomaly{background:#8a5a00;border-color:#8a5a00;color:#fff}
 .scroll{overflow-x:auto}table{border-collapse:collapse;width:100%}
 th,td{text-align:left;padding:5px 12px 5px 0;border-bottom:1px solid #dcdfe1;vertical-align:top;
 overflow-wrap:anywhere}th{font-weight:600}
@@ -230,6 +232,8 @@ def to_html(data: ReportData) -> bytes:
         f"Created {escape(facts['created_at'])} by STEGOMINE {escape(facts['tool_version'])}.</p>",
         f"<p class='notice'>{escape(facts['notice'])}</p>",
         "<h2>Findings</h2>",
+        f"<p><strong>{escape(facts['summary']['title'])}.</strong> "
+        f"{escape(facts['summary']['text'])}</p>",
         *(
             "<div class='finding'>"
             f"<span class='level {item['level']}'>{LEVELS[item['level']]}</span>"
