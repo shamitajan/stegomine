@@ -20,6 +20,8 @@ investigates images for signs of hidden data, all in one workspace.
 - Finds STEGOMINE payloads automatically, whatever settings were used to hide them.
 - Verifies, decrypts and recovers the payload. Damage and wrong passwords are reported.
 
+![A recovered payload](docs/images/extract.webp)
+
 **Analyze**
 - Shows RGB histograms, entropy, lowest-bit statistics, chi-square and sample pair analysis.
 - Reads PNG metadata, nonstandard sections and data after the end of the image.
@@ -78,7 +80,7 @@ If something goes wrong, see [Troubleshooting](docs/troubleshooting.md).
 | Platform | Status |
 | --- | --- |
 | Linux | Tested on Ubuntu 24.04 with Python 3.13, Node.js 22 and Chromium |
-| Windows | Not yet tested on a real Windows computer. The scripts were run with PowerShell 7 on Linux |
+| Windows | Setup, start and use confirmed on one Windows computer with Python 3.14 and Node.js 26. All tests run on Windows Server 2025 with Python 3.13, Node.js 22 and Chromium |
 | macOS | Not tested |
 | Firefox and Safari | Not tested |
 
