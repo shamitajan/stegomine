@@ -32,7 +32,7 @@ export function App() {
   }
 
   const drawerClass = (name: 'controls' | 'evidence') =>
-    `overflow-y-auto bg-panel max-lg:absolute max-lg:inset-y-0 max-lg:z-10 max-lg:w-[min(320px,88vw)] max-lg:shadow-2xl ${
+    `scroll-pb-28 overflow-y-auto bg-panel max-lg:absolute max-lg:inset-y-0 max-lg:z-10 max-lg:w-[min(320px,88vw)] max-lg:shadow-2xl ${
       drawer === name ? '' : 'max-lg:hidden'
     }`
 

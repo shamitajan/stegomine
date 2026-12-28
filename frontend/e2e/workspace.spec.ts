@@ -10,7 +10,7 @@ const openOriginal = async (page: Page, file = cover) => {
   await page.getByLabel('Original image', { exact: true }).setInputFiles(file)
   await expect(evidence(page).getByText(file.name)).toBeVisible()
 }
-const choose = (page: Page, name: string) => page.getByRole('radio', { name, exact: true }).check({ force: true })
+const choose = (page: Page, name: string) => page.getByRole('radio', { name, exact: true }).check()
 
 async function saveDownload(page: Page, action: () => Promise<void>) {
   const [download] = await Promise.all([page.waitForEvent('download'), action()])
@@ -169,4 +169,18 @@ test('small screens reach every panel', async ({ page }) => {
   await expect(page.getByLabel('Message to hide')).toBeVisible()
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)
   expect(overflow).toBe(false)
+})
+
+test('keyboard focus is never hidden behind the action bar', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 620 })
+  await openOriginal(page)
+  await page.getByLabel('Message to hide').focus()
+  const bar = page.getByRole('button', { name: 'Encrypt and hide' }).locator('..')
+  for (let step = 0; step < 8; step++) {
+    await page.keyboard.press('Tab')
+    const focused = await page.locator(':focus').boundingBox()
+    const top = (await bar.boundingBox())!.y
+    expect(focused!.y + focused!.height, `focus step ${step + 1}`).toBeLessThanOrEqual(top)
+  }
+  await expect(page.getByRole('button', { name: 'Show password' })).toBeFocused()
 })
