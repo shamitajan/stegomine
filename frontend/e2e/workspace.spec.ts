@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
+import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { samplePng } from './png'
 
@@ -64,6 +65,8 @@ test('hide an encrypted message, share the file and recover it', async ({ page }
   await page.getByRole('button', { name: 'Decrypt and recover' }).click()
   await expect(page.getByTestId('recovered-text')).toHaveText(message, { useInnerText: true })
   await expect(page.getByText('Decrypted and authenticated')).toBeVisible()
+  // The digest covers every byte, including the line break.
+  await expect(evidence(page).getByText(createHash('sha256').update(message).digest('hex'))).toBeVisible()
   await expect(page.getByRole('alert')).toHaveCount(0)
 })
 

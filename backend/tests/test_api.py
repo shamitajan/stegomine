@@ -363,6 +363,31 @@ def test_store_expiry_and_eviction(monkeypatch):
     assert b.id != c.id
 
 
+def hide_message_part(client, image_id, content, **options):
+    return client.post(
+        f"{API}/images/{image_id}/embed",
+        data={"payload_type": "text", **options},
+        files={"file": ("message", content, "text/plain")},
+    )
+
+
+@pytest.mark.parametrize("message", ["one\ntwo", "one\r\ntwo\r", "\n"])
+def test_messages_sent_as_a_file_part_keep_their_line_breaks(client, image_id, message):
+    stego = hide_message_part(client, image_id, message.encode()).json()
+    assert stego["embed"]["payload_bytes"] == len(message)
+    result = client.post(f"{API}/images/{stego['id']}/extract", json={}).json()
+    assert result["text"] == message
+    assert result["filename"] is None
+
+
+def test_bad_message_parts(client, image_id):
+    assert_error(hide_message_part(client, image_id, b""), 422, "empty_message")
+    assert_error(hide_message_part(client, image_id, b"\xff\xfe"), 422, "invalid_text")
+    too_long = b"x" * (config.MAX_TEXT_BYTES + 1)
+    assert_error(hide_message_part(client, image_id, too_long), 413, "payload_too_large")
+    assert_error(hide_message_part(client, image_id, b"a", text="b"), 422, "empty_message")
+
+
 def test_payload_from_another_version_can_still_be_examined(client):
     pixels = noise(200, 150)
     raw = bytearray(container.Header(PayloadType.TEXT, 7, 1, False, False, 5).pack())

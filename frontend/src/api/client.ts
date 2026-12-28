@@ -154,7 +154,8 @@ export const api = {
     form.append('placement', options.placement)
     form.append('encrypt', String(options.password !== null))
     if (options.password !== null) form.append('password', options.password)
-    if (options.payload.kind === 'text') form.append('text', options.payload.text)
+    // As a form field, a message would have its line breaks rewritten by the browser.
+    if (options.payload.kind === 'text') form.append('file', new Blob([options.payload.text], { type: 'text/plain' }))
     else form.append('file', options.payload.file)
     return request<ImageInfo>(`/images/${id}/embed`, { method: 'POST', body: form })
   },

@@ -107,9 +107,16 @@ def get_capacity(store: Store, image_id: str, options: schemas.CapacityIn) -> sc
 
 def _read_payload(kind: str, text: str | None, file: UploadFile | None) -> Payload:
     if kind == "text":
-        if file is not None or not text:
+        # Browsers rewrite line breaks in form fields, so the interface sends messages as a
+        # file part, which arrives unchanged. The plain field remains for other clients.
+        if (file is None) == (not text):
             raise StegomineError("empty_message", "Enter a message to hide.", 422)
-        content = text.encode("utf-8", "surrogatepass")
+        if file is not None:
+            content = file.file.read(config.MAX_TEXT_BYTES + 1)
+        else:
+            content = text.encode("utf-8", "surrogatepass")
+        if not content:
+            raise StegomineError("empty_message", "Enter a message to hide.", 422)
         if len(content) > config.MAX_TEXT_BYTES:
             raise StegomineError(
                 "payload_too_large",
@@ -117,6 +124,12 @@ def _read_payload(kind: str, text: str | None, file: UploadFile | None) -> Paylo
                 413,
                 limit_bytes=config.MAX_TEXT_BYTES,
             )
+        try:
+            content.decode("utf-8")
+        except UnicodeDecodeError:
+            raise StegomineError(
+                "invalid_text", "The message contains characters that cannot be stored.", 422
+            ) from None
         return Payload(PayloadType.TEXT, content)
     if file is None or text:
         raise StegomineError("missing_file", "Choose a file to hide.", 422)
