@@ -1,15 +1,24 @@
-"""LSB replacement on a flat array of color samples."""
+"""Bit replacement in chosen bit planes of a flat array of color samples."""
 
 from __future__ import annotations
 
 import hashlib
 import math
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 
 import numpy as np
 
 # A multiple of 3 so that every chunk ends on a sample boundary at 1 to 4 bits.
 _CHUNK_BYTES = 3 * 256 * 1024
+
+
+def lowest(bits: int) -> tuple[int, ...]:
+    """The planes of the lowest `bits` bits, highest first."""
+    return tuple(range(bits - 1, -1, -1))
+
+
+def _planes(bits: int | Sequence[int]) -> tuple[int, ...]:
+    return lowest(bits) if isinstance(bits, int) else tuple(bits)
 
 
 def samples_needed(byte_count: int, bits: int) -> int:
@@ -33,6 +42,26 @@ def _from_groups(groups: np.ndarray, bits: int, byte_count: int) -> bytes:
     for column in range(bits):
         stream[column::bits] = (groups >> (bits - 1 - column)) & 1
     return np.packbits(stream[: byte_count * 8]).tobytes()
+
+
+def _spread(groups: np.ndarray, planes: tuple[int, ...]) -> np.ndarray:
+    """Move the bits of each group to their planes. The first plane takes the highest bit."""
+    if planes == lowest(len(planes)):
+        return groups
+    result = np.zeros_like(groups)
+    for position, plane in enumerate(reversed(planes)):
+        result |= ((groups >> position) & 1) << plane
+    return result
+
+
+def _gather(values: np.ndarray, planes: tuple[int, ...]) -> np.ndarray:
+    """The reverse of `_spread`. Bits in other planes are ignored."""
+    if planes == lowest(len(planes)):
+        return values & np.uint8((1 << len(planes)) - 1)
+    result = np.zeros_like(values)
+    for position, plane in enumerate(reversed(planes)):
+        result |= ((values >> plane) & 1) << position
+    return result
 
 
 class Placement:
@@ -70,22 +99,30 @@ def _chunks(byte_count: int, bits: int) -> Iterator[tuple[int, int, int]]:
         yield offset, min(_CHUNK_BYTES, byte_count - offset), offset * 8 // bits
 
 
-def write(samples: np.ndarray, data: bytes, bits: int, placement: Placement) -> None:
+def write(
+    samples: np.ndarray, data: bytes, bits: int | Sequence[int], placement: Placement
+) -> None:
+    """Store data in the lowest `bits` bits, or in the listed planes, highest first."""
+    planes = _planes(bits)
+    bits = len(planes)
     if samples_needed(len(data), bits) > placement.size:
         raise ValueError("data does not fit in the region")
-    keep = np.uint8(0xFF & ~((1 << bits) - 1))
+    keep = np.uint8(0xFF & ~sum(1 << plane for plane in planes))
     for offset, count, first in _chunks(len(data), bits):
         groups = _to_groups(data[offset : offset + count], bits)
         where = placement.select(first, len(groups))
-        samples[where] = (samples[where] & keep) | groups
+        samples[where] = (samples[where] & keep) | _spread(groups, planes)
 
 
-def read(samples: np.ndarray, byte_count: int, bits: int, placement: Placement) -> bytes:
+def read(
+    samples: np.ndarray, byte_count: int, bits: int | Sequence[int], placement: Placement
+) -> bytes:
+    planes = _planes(bits)
+    bits = len(planes)
     if samples_needed(byte_count, bits) > placement.size:
         raise ValueError("data does not fit in the region")
-    mask = np.uint8((1 << bits) - 1)
     parts = []
     for _, count, first in _chunks(byte_count, bits):
         where = placement.select(first, samples_needed(count, bits))
-        parts.append(_from_groups(samples[where] & mask, bits, count))
+        parts.append(_from_groups(_gather(samples[where], planes), bits, count))
     return b"".join(parts)

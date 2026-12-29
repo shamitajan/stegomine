@@ -392,7 +392,7 @@ def test_bad_message_parts(client, image_id):
 def test_payload_from_another_version_can_still_be_examined(client):
     pixels = noise(200, 150)
     raw = bytearray(container.Header(PayloadType.TEXT, 7, 1, False, False, 5).pack())
-    raw[4] = 2
+    raw[4] = 3
     raw[60:] = struct.pack(">I", zlib.crc32(raw[:60]))
     lsb.write(pixels.reshape(-1), bytes(raw), 1, lsb.Placement(0, 512, None))
     image = upload(client, png_bytes(pixels)).json()["id"]

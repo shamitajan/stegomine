@@ -1,20 +1,26 @@
-# Payload format, version 1
+# Payload format, versions 1 and 2
 
 A payload is a 64-byte header, a body and a 32-byte SHA-256 digest of the header and body.
 Integers are big-endian.
+
+Version 1 stores data in the lowest 1 to 4 bits. Version 2 stores it in any other 1 to 4 of the 8
+bit planes. Everything else is the same. STEGOMINE writes version 2 only when the chosen planes are
+not simply the lowest ones, so all other images also open in STEGOMINE 1.0.0. That version does not
+find version 2 payloads and reports that the image has none.
 
 ## Header
 
 | Offset | Bytes | Field | Value |
 | --- | --- | --- | --- |
 | 0 | 4 | Magic | `SGMN` |
-| 4 | 1 | Version | 1 |
+| 4 | 1 | Version | 1 or 2 |
 | 5 | 1 | Flags | Bit 0: encrypted. Bit 1: scattered. Others must be 0 |
 | 6 | 1 | Payload type | 1: text. 2: file |
 | 7 | 1 | Channel mask | Bit 0: red. Bit 1: green. Bit 2: blue |
-| 8 | 1 | Bits per channel | 1 to 4 |
+| 8 | 1 | Bits per channel | 1 to 4. In version 2, the number of planes |
 | 9 | 1 | Key derivation | 0: none. 1: Argon2id |
-| 10 | 2 | Reserved | 0 |
+| 10 | 1 | Plane mask | Version 1: 0. Version 2: bit `p` is set when plane `p` is used |
+| 11 | 1 | Reserved | 0 |
 | 12 | 4 | Body length | In bytes, with the 16-byte GCM tag when encrypted |
 | 16 | 8 | Scatter seed | Random, or 0 when sequential |
 | 24 | 4 | Argon2id memory | In KiB, or 0 |
@@ -43,8 +49,9 @@ A reader refuses key settings above 256 MiB, 10 passes or 8 lanes before derivin
 ## Placement in the image
 
 Samples are the values of the selected channels, taken pixel by pixel from the top left, in
-red, green, blue order. Each sample holds the chosen number of bits in its lowest positions.
-Data is split most significant bit first, and the last sample is padded with zero bits.
+red, green, blue order. Each sample holds the chosen number of bits, in its lowest positions or in
+the planes of the mask. Plane 0 is the lowest bit. Data is split most significant bit first, the
+first bit of each group goes to the highest plane used, and the last sample is padded with zero bits.
 
 The header fills the first `H = ceil(512 / bits)` samples in order. The body and digest go in
 the remaining `N` samples. Sequential placement uses them in order. Scattered placement puts
@@ -54,7 +61,8 @@ group `i` at position `(a * i + b) mod N`, where:
 - `a` = `max(1, N // 4) + int(d[0:8]) mod max(1, N // 2)`, increased until it shares no factor with `N`
 - `b` = `int(d[8:16]) mod N`
 
-The seed is stored in the header, so scattering adds no secrecy.
+The seed is random unless one is chosen to repeat a result. It is stored in the header, so
+scattering adds no secrecy. The salt and nonce never depend on it.
 
 ## Capacity
 
@@ -62,7 +70,7 @@ The seed is stored in the header, so scattering adds no secrecy.
 
 ## Reading
 
-A reader tries all 28 combinations of channels and bits. It accepts a header only when the
+A reader tries all 1,134 combinations of 7 channel choices and 162 sets of planes. It accepts a header only when the
 magic, CRC, version, every field and the length are valid, and the header's own settings match
 the combination being read.
 

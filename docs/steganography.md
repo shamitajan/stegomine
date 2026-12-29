@@ -21,7 +21,7 @@ The 64-byte header is always stored in order at the start, so that it can be fou
 
 ## Detection and recovery
 
-STEGOMINE tries all 28 combinations of channels and bit depth and looks for a valid header.
+STEGOMINE tries all 1,134 combinations of channels and bit planes and looks for a valid header.
 It then reads the body, compares its SHA-256 digest, decrypts it if needed and returns the
 original bytes. The digest detects accidental damage. For encrypted payloads, AES-GCM also detects
 deliberate changes. An unencrypted payload can be replaced by anyone.

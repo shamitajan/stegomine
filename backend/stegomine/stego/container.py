@@ -1,6 +1,8 @@
-"""STEGOMINE payload container, format version 1.
+"""STEGOMINE payload container, format versions 1 and 2.
 
 Layout: 64-byte header, body, 32-byte SHA-256 digest of header and body.
+Version 1 stores data in the lowest 1 to 4 bits. Version 2 names the bit planes instead, and is
+written only when they are not the lowest ones, so older readers keep working wherever possible.
 The full specification is in docs/payload-format.md.
 """
 
@@ -18,9 +20,11 @@ from ..crypto import cipher
 from ..errors import StegomineError
 
 MAGIC = b"SGMN"
-VERSION = 1
+VERSION_LOWEST_BITS = 1
+VERSION_PLANES = 2
 HEADER_BYTES = 64
 DIGEST_BYTES = 32
+SEED_BYTES = 8
 NAME_LENGTH_BYTES = 2
 
 FLAG_ENCRYPTED = 0b01
@@ -28,9 +32,9 @@ FLAG_SCATTERED = 0b10
 KDF_NONE = 0
 KDF_ARGON2ID = 1
 
-# magic, version, flags, type, channel mask, bits, kdf, reserved, body length, seed,
+# magic, version, flags, type, channel mask, bits, kdf, plane mask, reserved, body length, seed,
 # kdf memory, kdf passes, kdf lanes, reserved, salt, nonce
-_FIELDS = struct.Struct(">4sBBBBBBHI8sIBBH16s12s")
+_FIELDS = struct.Struct(">4sBBBBBBBBI8sIBBH16s12s")
 _CRC = struct.Struct(">I")
 
 
@@ -64,21 +68,34 @@ class Header:
     encrypted: bool
     scattered: bool
     body_length: int
-    seed: bytes = bytes(8)
+    seed: bytes = bytes(SEED_BYTES)
     kdf: cipher.KdfSettings | None = None
     salt: bytes = bytes(cipher.SALT_BYTES)
     nonce: bytes = bytes(cipher.NONCE_BYTES)
+    plane_mask: int = 0
+    """One bit for each plane used, or 0 for the lowest `bits` planes."""
+
+    @property
+    def version(self) -> int:
+        return VERSION_PLANES if self.plane_mask else VERSION_LOWEST_BITS
+
+    @property
+    def planes(self) -> tuple[int, ...]:
+        """The bit planes used, highest first."""
+        mask = self.plane_mask or (1 << self.bits) - 1
+        return tuple(plane for plane in range(7, -1, -1) if mask >> plane & 1)
 
     def pack(self) -> bytes:
         kdf = self.kdf
         fields = _FIELDS.pack(
             MAGIC,
-            VERSION,
+            self.version,
             (FLAG_ENCRYPTED if self.encrypted else 0) | (FLAG_SCATTERED if self.scattered else 0),
             self.payload_type,
             self.channel_mask,
             self.bits,
             KDF_ARGON2ID if kdf else KDF_NONE,
+            self.plane_mask,
             0,
             self.body_length,
             self.seed,
@@ -106,6 +123,7 @@ class Header:
             mask,
             bits,
             kdf_id,
+            plane_mask,
             reserved_a,
             body_length,
             seed,
@@ -116,18 +134,25 @@ class Header:
             salt,
             nonce,
         ) = _FIELDS.unpack(raw[:-4])
-        if version != VERSION:
+        if version not in (VERSION_LOWEST_BITS, VERSION_PLANES):
             raise UnsupportedVersion(version)
         encrypted = bool(flags & FLAG_ENCRYPTED)
         scattered = bool(flags & FLAG_SCATTERED)
         kdf = cipher.KdfSettings(memory, passes, lanes) if encrypted else None
         unused_when_plain = (memory, passes, lanes, any(salt), any(nonce))
         minimum_body = NAME_LENGTH_BYTES + (cipher.TAG_BYTES if encrypted else 0)
+        # Each set of planes has exactly one valid header, so the lowest planes need version 1.
+        planes_match = (
+            plane_mask == 0
+            if version == VERSION_LOWEST_BITS
+            else plane_mask.bit_count() == bits and plane_mask != (1 << bits) - 1
+        )
         valid = (
             flags & ~(FLAG_ENCRYPTED | FLAG_SCATTERED) == 0
             and kind in (PayloadType.TEXT, PayloadType.FILE)
             and 1 <= mask <= 7
             and 1 <= bits <= 4
+            and planes_match
             and reserved_a == reserved_b == 0
             and kdf_id == (KDF_ARGON2ID if encrypted else KDF_NONE)
             and (scattered or not any(seed))
@@ -147,6 +172,7 @@ class Header:
             kdf,
             salt,
             nonce,
+            plane_mask,
         )
 
 
@@ -167,9 +193,15 @@ def build(
     bits: int,
     scattered: bool,
     password: str | None,
+    plane_mask: int = 0,
+    seed: bytes | None = None,
     random_bytes=secrets.token_bytes,
 ) -> tuple[Header, bytes, bytes]:
-    """Return the header, its packed form, and the body followed by the digest."""
+    """Return the header, its packed form, and the body followed by the digest.
+
+    `seed` decides the scattered positions and nothing else. The salt and nonce must be new
+    for every payload, so they never depend on it.
+    """
     name = payload.filename.encode("utf-8")
     envelope = struct.pack(">H", len(name)) + name + payload.content
     encrypted = password is not None
@@ -180,10 +212,13 @@ def build(
         encrypted=encrypted,
         scattered=scattered,
         body_length=body_size(len(payload.content), len(name), encrypted),
-        seed=random_bytes(8) if scattered else bytes(8),
+        seed=(random_bytes(SEED_BYTES) if seed is None else seed)
+        if scattered
+        else bytes(SEED_BYTES),
         kdf=cipher.DEFAULT_KDF if encrypted else None,
         salt=random_bytes(cipher.SALT_BYTES) if encrypted else bytes(cipher.SALT_BYTES),
         nonce=random_bytes(cipher.NONCE_BYTES) if encrypted else bytes(cipher.NONCE_BYTES),
+        plane_mask=plane_mask,
     )
     packed = header.pack()
     if encrypted:
