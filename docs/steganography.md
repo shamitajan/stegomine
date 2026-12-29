@@ -6,6 +6,9 @@ Each pixel has a red, green and blue value from 0 to 255. STEGOMINE replaces the
 bits of the chosen channels with payload bits. One bit changes a value by at most 1, and four bits
 by at most 15, so more bits hold more data but become visible sooner.
 
+The Playground and the API can also use any 1 to 4 bit planes. Plane 0 is the lowest bit. Replacing
+plane 3 alone changes a value by 8, and plane 7 by 128, which is clearly visible.
+
 **Capacity** in bytes, before overhead, is `width × height × channels × bits ÷ 8`. The overhead is
 98 bytes without encryption and 114 bytes with it, plus the filename.
 

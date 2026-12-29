@@ -5,6 +5,9 @@
 Each argument names a group and a folder of images. A generated group with flat colors,
 gradients, noise, text and very small images is always added. Every image is tested as it is,
 and again after STEGOMINE hides random data in it at several sizes. Images are only read.
+
+With `--planes`, the experimental estimate for each bit plane is measured instead: for unchanged
+images, and after scattered data fills part of that plane in all channels.
 """
 
 from __future__ import annotations
@@ -20,13 +23,14 @@ from PIL import Image, ImageDraw
 
 from stegomine.analysis.findings import interpret
 from stegomine.analysis.metadata import Metadata
-from stegomine.analysis.statistics import measure
+from stegomine.analysis.statistics import measure, neighbor_pairs, pair_estimate
 from stegomine.config import MAX_PAYLOAD_BYTES
 from stegomine.stego.container import Payload, PayloadType
 from stegomine.stego.engine import EmbedSettings, capacity, detect, embed
 
 SUFFIXES = {".png", ".jpg", ".jpeg", ".webp"}
 MAX_PIXELS = 4_000_000
+PLANE_SHARES = (0.0, 0.10, 0.25, 0.50)
 SHARES = (0.01, 0.05, 0.10, 0.25, 0.50, 1.0)
 CASES = [
     ("unchanged", None, 0.0),
@@ -80,6 +84,49 @@ def judge(pixels: np.ndarray) -> tuple[str, str, bool]:
     return levels["chi_square"], levels["sample_pairs"], bool(detection.headers)
 
 
+def plane_estimate(pixels: np.ndarray, plane: int) -> float | None:
+    """The middle value of the three channels, or None when a channel gives no result."""
+    values = [pair_estimate(neighbor_pairs(pixels[:, :, i]), plane) for i in range(3)]
+    return None if None in values else sorted(values)[1]
+
+
+def examine_planes(job: tuple[str, str, Path | np.ndarray]) -> tuple[str, str, list]:
+    group, name, source = job
+    pixels = load(source) if isinstance(source, Path) else source
+    results = []
+    for plane in range(8):
+        settings = EmbedSettings("RGB", scattered=True, planes=(plane,))
+        room = capacity(
+            pixels.shape[0] * pixels.shape[1], settings, encrypted=False, filename="data"
+        ).maximum
+        row = []
+        for share in PLANE_SHARES:
+            size = min(int(room * share), MAX_PAYLOAD_BYTES)
+            changed = pixels
+            if size:
+                data = np.random.default_rng(len(name) + size).bytes(size)
+                payload = Payload(PayloadType.FILE, data, "data")
+                changed = embed(pixels, payload, settings, seed=size.to_bytes(8, "big"))
+            row.append(plane_estimate(changed, plane))
+        results.append(row)
+    return group, name, results
+
+
+def print_planes(members: list) -> None:
+    print("| Plane | " + " | ".join(f"{share:.0%} filled" for share in PLANE_SHARES), end="")
+    print(" | Unchanged, 95% are below | 25% filled is above that | No result, unchanged |")
+    print("| --- " * (len(PLANE_SHARES) + 4) + "|")
+    for plane in range(8):
+        columns = [[row[plane][i] for row in members] for i in range(len(PLANE_SHARES))]
+        known = [[value for value in column if value is not None] for column in columns]
+        limit = float(np.quantile(known[0], 0.95))
+        above = sum(value > limit for value in known[2])
+        cells = [f"{np.median(values):.1%}" for values in known]
+        cells += [f"{limit:.1%}", share_text(above, len(columns[2]))]
+        cells.append(str(len(columns[0]) - len(known[0])))
+        print(f"| {plane} | " + " | ".join(cells) + " |")
+
+
 def examine(job: tuple[str, str, Path | np.ndarray]) -> tuple[str, str, list]:
     group, name, source = job
     pixels = load(source) if isinstance(source, Path) else source
@@ -113,6 +160,7 @@ def main() -> None:
     parser.add_argument("folders", nargs="*", metavar="name=folder")
     parser.add_argument("--limit", type=int, default=200, help="images per group")
     parser.add_argument("--workers", type=int, default=None)
+    parser.add_argument("--planes", action="store_true", help="measure the bit plane estimates")
     options = parser.parse_args()
 
     jobs: list = [("generated", name, pixels) for name, pixels in generated().items()]
@@ -125,11 +173,14 @@ def main() -> None:
         jobs += [(group, str(path), path) for path in paths[: options.limit]]
 
     with ProcessPoolExecutor(options.workers) as pool:
-        rows = list(pool.map(examine, jobs))
+        rows = list(pool.map(examine_planes if options.planes else examine, jobs))
 
     for group in dict.fromkeys(row[0] for row in rows):
         members = [row[2] for row in rows if row[0] == group]
         print(f"\n### {group}: {len(members)} images\n")
+        if options.planes:
+            print_planes(members)
+            continue
         print("| Case | Chi-square | Sample pairs | Either | STEGOMINE header found |")
         print("| --- | --- | --- | --- | --- |")
         for index, (label, _, _) in enumerate(CASES):

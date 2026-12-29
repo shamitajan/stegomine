@@ -33,6 +33,13 @@
 - Forensic reports escape all text from files, contain no scripts and block outside content.
   They leave out payloads and passwords, but include filenames and image metadata.
 
+- Experiments keep only figures, never pixels or payload content. The browser sends a message or file
+  again for each configuration, and the service checks it with a hash held in memory.
+- Exported experiments leave out the payload and its name. Hashes of private payloads and of the images
+  that contain them are left out unless requested. The figures alone could still confirm a guess of a
+  short message for someone who also has the original image.
+- Opened experiment files are treated as untrusted: up to 1 MB, exact fields, checked ranges.
+
 ## Encryption
 
 | Item | Choice |
@@ -46,6 +53,16 @@
 Settings read from an image are checked before use, so a crafted image cannot demand more than
 256 MiB or 10 passes. A wrong password and an altered payload give the same error. The code uses the
 `cryptography` library, and tests compare it with published RFC and NIST vectors.
+
+## Review for version 1.1.0
+
+An internal review of the new parts, not an independent audit. No open finding is known to be reachable.
+
+- Randomly damaged version 2 images and experiment files gave no unexpected error. Both tests are part
+  of the test suite.
+- Tests confirm that experiment records, exports, responses and logs hold no payload content.
+- `npm audit` and `bandit` reported nothing. `pip-audit` reported only CVE-2026-137940 in Pillow, which
+  is explained below and still has no fixed release.
 
 ## Review for version 1.0.0
 

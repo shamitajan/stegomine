@@ -33,6 +33,15 @@ investigates images for signs of hidden data, all in one workspace.
 
 ![A bit plane with statistics and findings](docs/images/bit-planes.webp)
 
+**Playground**
+- Hides one payload with up to 12 configurations and compares them with each other and with the
+  original: capacity, PSNR, SSIM, both statistical tests, recovery and time.
+- Uses any 1 to 4 bit planes, repeatable test data or your own payload, and a seed that repeats a run.
+- Shows results as a table, a chart and histograms, and opens any result as a stego image.
+- Exports to HTML or JSON. The JSON file can be opened again to repeat and check the experiment.
+
+![Six configurations compared in the Playground](docs/images/playground.webp)
+
 ## Read findings with care
 
 STEGOMINE separates three kinds of result:
@@ -44,7 +53,8 @@ STEGOMINE separates three kinds of result:
 | **Statistical anomaly** | A measurement is unusual. This is not proof, and not a probability |
 
 In a test with 408 ordinary images, 12% showed a statistical anomaly although nothing was hidden.
-Small payloads are often missed. See the [full results](docs/analysis.md#evaluation).
+Small payloads are often missed. Both tests read only the lowest bit, so they miss data in other bit
+planes. An ordinary result never means that hidden data cannot be found. See the [full results](docs/analysis.md#evaluation).
 
 ## Install and run
 
@@ -90,7 +100,7 @@ A local Python service does all image work. The interface in your browser talks 
 the service accepts connections only from your own computer.
 
 A payload is packed into a container with a 64-byte header and a SHA-256 digest, optionally
-encrypted, and written into the lowest bits of the chosen color channels. Changing the lowest bit
+encrypted, and written into the lowest bits, or other chosen bit planes, of the color channels. Changing the lowest bit
 changes a color value by at most 1 of 255, which the eye cannot see.
 
 **Steganography and encryption are different.** Steganography conceals that a payload exists.
@@ -105,10 +115,12 @@ see that an encrypted one is present.
 | Payload | 10 MB, or the capacity of the image if that is lower |
 | Text message | 1,000,000 bytes |
 | Session | 20 images or 512 MB in memory, removed an hour after last use |
+| Playground | 12 configurations per run, without encryption |
 
 - Converting, resizing or recompressing a stego image destroys its payload.
 - Payloads made by other steganography tools can raise findings but cannot be extracted.
 - The statistics target lowest-bit replacement. Other hiding methods were not tested.
+- STEGOMINE 1.0.0 finds nothing in images that use other bit planes than the lowest ones.
 - STEGOMINE cannot hide the fact that its own header is present.
 
 ## Test

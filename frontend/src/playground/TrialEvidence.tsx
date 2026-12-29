@@ -103,7 +103,7 @@ export function TrialEvidence({
           ))}
         </table>
         <p className="text-xs text-muted">
-          Unchanged images can also give a few percent or more.
+          Compare before with after. Some unchanged small photographs gave over 50% in plane 0 in a test.
           {planes.length > 1 && ' For planes above 0 this is an experimental measurement without an alarm level.'}
         </p>
       </Section>

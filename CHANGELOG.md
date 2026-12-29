@@ -1,6 +1,9 @@
 # Changelog
 
-## Unreleased
+## 1.1.0 (unreleased)
+
+Images from this version that use other bit planes than the lowest ones cannot be read by 1.0.0,
+which reports no payload in them. All other images work in both versions.
 
 - Payloads can be stored in any 1 to 4 bit planes through the local API, with payload format version
   2. All earlier settings still produce version 1, and images from 1.0.0 still open
@@ -13,7 +16,8 @@
 - Experiments in the local API: one payload, up to 12 configurations, and quality, statistics, time
   and recovery for each
 - The API and reports give MSE, PSNR and SSIM for each color channel
-- Experimental sample pair estimates for every bit plane, in the API and JSON reports
+- Experimental sample pair estimates for every bit plane, in the Playground, the API and JSON
+  reports, measured on 447 images
 
 ## 1.0.0 (2026-12-28)
 

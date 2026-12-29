@@ -59,8 +59,8 @@ the threshold is `50 ÷ √pixels`, kept between 5% and 25%.
 
 The published method covers only the lowest bit, and so do both findings above. For bits 1 to 7,
 STEGOMINE ignores the bits below the examined one and applies the same calculation. The API and
-JSON reports give these values as `plane_pair_estimates`. They have no threshold and never cause a
-finding.
+JSON reports give these values as `plane_pair_estimates`, and the Playground shows them before and
+after. They have no threshold and never cause a finding. See [the measurement](#bit-plane-estimates).
 
 ## Evaluation
 
@@ -112,6 +112,31 @@ cd backend
 ```
 
 On Windows, use `.venv\Scripts\python.exe`.
+
+### Bit plane estimates
+
+The experimental estimates were measured on 447 images: 300 of the small flower photographs and 147
+wallpapers from 13 Ubuntu packages. Nothing was adjusted to these images. Scattered data filled part
+of one plane in all three channels. Each value is the middle one of the three channels.
+
+| Plane | Photographs: unchanged, 95% are below | 25% filled, typical | 25% filled, above the 95% mark | Wallpapers: unchanged, 95% are below | 25% filled, typical | 25% filled, above the 95% mark |
+| --- | --- | --- | --- | --- | --- | --- |
+| 0 | 54.4% | 28.9% | 23 of 300 | 8.7% | 28.3% | 145 of 147 |
+| 1 | 37.0% | 27.6% | 50 of 300 | 5.0% | 28.6% | 146 of 147 |
+| 2 | 24.5% | 27.4% | 217 of 300 | 5.0% | 28.9% | 147 of 147 |
+| 3 | 14.6% | 26.8% | 300 of 300 | 4.9% | 29.2% | 147 of 147 |
+| 4 | 11.4% | 26.1% | 300 of 300 | 3.9% | 29.3% | 147 of 147 |
+| 5 | 10.0% | 26.2% | 300 of 300 | 4.8% | 29.3% | 147 of 147 |
+| 6 | 10.4% | 26.4% | 299 of 300 | 5.2% | 29.6% | 147 of 147 |
+| 7 | 13.0% | 26.9% | 300 of 300 | 3.6% | 29.5% | 147 of 147 |
+
+- The estimate follows the hidden amount, but is usually a little too high.
+- In the lowest planes of small photographs, some unchanged images give very high values. Compare with
+  the original instead of judging one value.
+- The 40 generated images were less reliable. Some unchanged ones gave more than 90% in plane 7, and up
+  to 10 of 40 gave no result.
+
+Repeat the measurement by adding `--planes` to the command above.
 
 ## Comparison
 

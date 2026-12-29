@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "stegomine"
-version = "1.0.0"
+version = "1.1.0"
 license = "MIT"
 description = "Local steganography, encryption and digital forensics workstation"
 requires-python = ">=3.11"

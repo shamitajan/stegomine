@@ -441,3 +441,24 @@ def test_invalid_seeds(cover, seed, scattered):
     fails_with(
         "invalid_seed", embed, cover, text("x"), EmbedSettings("RGB", 1, scattered), seed=seed
     )
+
+
+@pytest.mark.parametrize("planes", [(0,), (3,), (7, 5, 2, 0)])
+def test_damaged_images_never_crash(planes):
+    """Random bit errors in the header or body are reported, and never recovered as valid data."""
+    choose = np.random.default_rng(5)
+    payload = file(b"content" * 20, "a.bin")
+    settings = EmbedSettings("RGB", scattered=True, planes=planes)
+    stego = embed(stable_cover().repeat(2, 0).repeat(2, 1), payload, settings)
+    for _ in range(300):
+        damaged = stego.copy()
+        samples = damaged.reshape(-1)
+        # Half of the errors go where the 64-byte header is.
+        reach = choose.choice([512 // len(planes), samples.size])
+        for place in choose.integers(0, reach, choose.integers(1, 6)):
+            samples[place] ^= 1 << int(choose.choice(planes))
+        detect(damaged)
+        try:
+            assert extract(damaged)[1] == payload
+        except StegomineError:
+            pass
