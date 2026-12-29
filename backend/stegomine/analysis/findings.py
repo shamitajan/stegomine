@@ -7,12 +7,15 @@ result is the presence of a STEGOMINE header, which is reported separately as id
 from __future__ import annotations
 
 import math
+from collections.abc import Iterable
 from dataclasses import dataclass
+from itertools import combinations
 from typing import Literal
 
 from ..stego.engine import Detection
 from .metadata import Metadata
 from .statistics import ChannelStatistics
+from .weighted import PLANES, Stretch, WeightedPlane
 
 # confirmed: a valid STEGOMINE header, checked by signature, checksum and field rules.
 # suspected: the file holds bytes that could be hidden data, and they can be pointed at.
@@ -26,11 +29,46 @@ PAIR_MINIMUM, PAIR_MAXIMUM, PAIR_SCALE = 0.05, 0.25, 50
 # area but the pair estimate stays far below it, natural texture is the likelier cause.
 PAIR_SUPPORT = 0.40
 
+# Limits for the weighted stego-image results. They were chosen with the tuning and validation
+# images of tools/benchmark and must not be changed without a new test set.
+SHARE_LIMIT, SHARE_ERRORS = 0.03, 1.5
+# One channel alone needs twice the limit. In the planes above this one it is only mixed, because
+# coarse steps in the picture itself often stand out there in one channel.
+ONE_CHANNEL, ONE_CHANNEL_PLANES = 2, 5
+# A standard error above this says more about the image than about any hidden data.
+ERROR_MAXIMUM = 0.25
+
+
+@dataclass(frozen=True)
+class RowRule:
+    """When the rows of one channel stand out."""
+
+    inside: float
+    outside: float
+    strength: float
+
+
+ROWS = RowRule(0.5, 0.5, 8)
+ROWS_ONE_CHANNEL = RowRule(0.7, 0.3, 12)
+# Share of rows that two channels must have in common.
+ROWS_SHARED = 0.5
+
 NOTICE = (
     "These are statistical indicators, not proof. Ordinary images can trigger them, "
     "and hidden data can avoid them. In a test with 408 ordinary photographs and wallpapers, "
     "48 (12%) showed a statistical anomaly."
 )
+
+
+@dataclass(frozen=True)
+class Place:
+    """Where a finding points."""
+
+    plane: int
+    channels: tuple[str, ...]
+    start: float | None = None
+    end: float | None = None
+    """Rows, as shares of the image height from the top."""
 
 
 @dataclass(frozen=True)
@@ -42,6 +80,7 @@ class Finding:
     rule: str
     meaning: str
     innocent_explanation: str
+    places: tuple[Place, ...] = ()
 
 
 def _percent(value: float) -> str:
@@ -85,8 +124,8 @@ def _chi_square(channels: tuple[ChannelStatistics, ...]) -> Finding:
     title = "Evenness of value pairs (chi-square)"
     rule = (
         f"Reported as an anomaly when p is above {CHI_THRESHOLD} for a part of the image, "
-        "counted from the top left, in every channel and the sample pair estimate agrees. "
-        "Reported as mixed otherwise."
+        "counted from the top left, in every channel, the sample pair estimate agrees and the "
+        "estimate of replaced bits in plane 0 is above its limit. Reported as mixed otherwise."
     )
     meaning = (
         "Overwriting LSBs evens out the counts of neighboring values such as 100 and 101. "
@@ -140,11 +179,14 @@ def _chi_square(channels: tuple[ChannelStatistics, ...]) -> Finding:
     }
     measured = f"p above {CHI_THRESHOLD} up to {_percent(max(reach.values()))} of the image, in "
     measured += _names(reach)
+    confirmed = _lowest_plane_agrees(channels)
     if len(supported) < len(reach):
         measured += ", but the sample pair estimate does not agree"
+    elif not confirmed:
+        measured += ", but the estimate of replaced bits does not agree"
     return Finding(
         "chi_square",
-        "anomaly" if supported == names else "mixed",
+        "anomaly" if supported == names and confirmed else "mixed",
         title,
         measured,
         rule,
@@ -163,7 +205,8 @@ def _sample_pairs(channels: tuple[ChannelStatistics, ...]) -> Finding:
     threshold = pair_threshold(channels)
     rule = (
         f"Reported as an anomaly when the estimate is above {_percent(threshold)} in every "
-        "channel, and as mixed when only some channels are. Smaller images need a higher value."
+        "channel and the estimate of replaced bits in plane 0 is above its limit. Reported as "
+        "mixed when only part of this is true. Smaller images need a higher value."
     )
     meaning = (
         "Compares neighboring pixels to estimate how many LSBs were replaced. It is "
@@ -188,15 +231,170 @@ def _sample_pairs(channels: tuple[ChannelStatistics, ...]) -> Finding:
     values = ", ".join(
         f"{_name(item)} {_percent(max(0.0, item.sample_pair_estimate))}" for item in known
     )
+    values = values[0].upper() + values[1:]
+    every = len(above) == len(known)
+    confirmed = _lowest_plane_agrees(channels)
+    if every and not confirmed:
+        values += ". The estimate of replaced bits does not agree"
     return Finding(
         "sample_pairs",
-        "anomaly" if len(above) == len(known) else "mixed" if above else "ordinary",
+        "anomaly" if every and confirmed else "mixed" if above else "ordinary",
         title,
-        values[0].upper() + values[1:],
+        values,
         rule,
         meaning,
         innocent,
     )
+
+
+def _limit(item: WeightedPlane) -> float:
+    return math.hypot(SHARE_LIMIT, SHARE_ERRORS * item.error)
+
+
+def _usable(item: WeightedPlane) -> bool:
+    return item.estimate is not None and item.error <= ERROR_MAXIMUM
+
+
+def _lowest_plane_agrees(channels: tuple[ChannelStatistics, ...]) -> bool:
+    """Older tests need support from the more exact estimate, unless it has no result."""
+    known = [item.weighted.planes[0] for item in channels if _usable(item.weighted.planes[0])]
+    return all(item.estimate > _limit(item) for item in known)
+
+
+def _everywhere(item: WeightedPlane) -> float:
+    """The estimate that also holds without the rows that stand out most."""
+    return min(item.estimate, item.stretch.outside) if item.stretch else item.estimate
+
+
+def _shares(channels: Iterable[ChannelStatistics], plane: int) -> str:
+    return ", ".join(
+        f"{_name(item)} {_percent(min(1.0, max(0.0, item.weighted.planes[plane].estimate)))}"
+        for item in channels
+        if item.weighted.planes[plane].estimate is not None
+    )
+
+
+def _replaced_bits(channels: tuple[ChannelStatistics, ...]) -> Finding:
+    rule = (
+        f"Reported as an anomaly when two channels of a bit plane are above {_percent(SHARE_LIMIT)}"
+        ", also without the rows that stand out most, or one channel of planes 0 to 4 is above "
+        "twice that limit. The limit is higher for small and noisy images. Reported as mixed when "
+        "only some rows are above it, or one channel of plane 5."
+    )
+    parts = (
+        "Predicts each pixel from its neighbors and estimates how many bits of planes 0 to 5 were "
+        "replaced. It is strongest for scattered data and for full planes.",
+        "Drawings, screenshots, repeated patterns and strong editing can give high values. "
+        "So can pictures that are made of noise.",
+    )
+    title = "Replaced bits by plane"
+    places, partial = [], []
+    known = False
+    highest: tuple[float, int] = (-1.0, 0)
+    for plane in range(PLANES):
+        usable = [item for item in channels if _usable(item.weighted.planes[plane])]
+        known = known or bool(usable)
+        results = {item.channel: item.weighted.planes[plane] for item in usable}
+        above = [name for name, r in results.items() if _everywhere(r) > _limit(r)]
+        alone = [
+            name
+            for name in above
+            if _everywhere(results[name]) > ONE_CHANNEL * _limit(results[name])
+        ]
+        if len(above) >= 2 or (alone and plane < ONE_CHANNEL_PLANES):
+            places.append(Place(plane, tuple(above)))
+        elif alone:
+            partial.append(f"plane {plane}: {_shares(channels, plane)}, but only in one channel")
+        elif sum(result.estimate > _limit(result) for result in results.values()) >= 2:
+            partial.append(f"plane {plane}: {_shares(channels, plane)}, but only in some rows")
+        for result in results.values():
+            highest = max(highest, (result.estimate, plane))
+    if not known:
+        reason = "Too few pixels can be used. The image is very small, or almost black and white"
+        return Finding("replaced_bits", "no_result", title, reason, rule, *parts)
+    if places:
+        measured = "; ".join(f"plane {p.plane}: {_shares(channels, p.plane)}" for p in places)
+        measured = measured[0].upper() + measured[1:]
+        return Finding("replaced_bits", "anomaly", title, measured, rule, *parts, tuple(places))
+    if partial:
+        measured = "; ".join(partial)
+        measured = measured[0].upper() + measured[1:]
+        return Finding("replaced_bits", "mixed", title, measured, rule, *parts)
+    measured = f"Highest estimate {_percent(max(0.0, highest[0]))}, in plane {highest[1]}"
+    return Finding("replaced_bits", "ordinary", title, measured, rule, *parts)
+
+
+def _stands_out(item: WeightedPlane, rule: RowRule) -> bool:
+    found = item.stretch
+    return found is not None and (
+        found.inside > rule.inside
+        and found.outside < rule.outside
+        and found.strength > rule.strength
+    )
+
+
+def _overlap(first: Stretch, second: Stretch) -> float:
+    shared = min(first.end, second.end) - max(first.start, second.start)
+    return shared / (max(first.end, second.end) - min(first.start, second.start))
+
+
+def _rows(channels: tuple[ChannelStatistics, ...], plane: int) -> Place | None:
+    """The rows of one plane that look as if data were stored there in order."""
+    results = {item.channel: item.weighted.planes[plane] for item in channels}
+    found = {name: r.stretch for name, r in results.items() if _stands_out(r, ROWS)}
+    pairs = [
+        pair
+        for pair in combinations(found, 2)
+        if _overlap(found[pair[0]], found[pair[1]]) > ROWS_SHARED
+    ]
+    if pairs:
+        # The clearest pair, and any third channel that agrees with both.
+        chosen = max(pairs, key=lambda pair: min(found[name].strength for name in pair))
+        names = [
+            name
+            for name in found
+            if name in chosen
+            or all(_overlap(found[name], found[other]) > ROWS_SHARED for other in chosen)
+        ]
+    else:
+        alone = [name for name in found if _stands_out(results[name], ROWS_ONE_CHANNEL)]
+        if not alone:
+            return None
+        chosen = names = [max(alone, key=lambda name: found[name].strength)]
+    start = sum(found[name].start for name in chosen) / len(chosen)
+    end = sum(found[name].end for name in chosen) / len(chosen)
+    return Place(plane, tuple(names), start, end)
+
+
+def _data_in_order(channels: tuple[ChannelStatistics, ...]) -> Finding:
+    rule = (
+        f"Reported as an anomaly when more than {_percent(ROWS.inside)} of the bits look replaced "
+        "in one run of rows, clearly less elsewhere, and two channels agree on the rows. One "
+        f"channel alone needs {_percent(ROWS_ONE_CHANNEL.inside)}."
+    )
+    parts = (
+        "Compares every run of rows with the rest of the image. Programs that fill an image from "
+        "the first pixel leave such a run, and its end shows how much was stored.",
+        "A picture put together from different sources, such as a photograph above a drawn area.",
+    )
+    title = "Data stored in order"
+    if not any(
+        _usable(plane) and plane.stretch for item in channels for plane in item.weighted.planes
+    ):
+        reason = "Too few rows can be compared"
+        return Finding("data_in_order", "no_result", title, reason, rule, *parts)
+    places = tuple(
+        place for plane in range(PLANES) if (place := _rows(channels, plane)) is not None
+    )
+    if not places:
+        return Finding("data_in_order", "ordinary", title, "No such rows found", rule, *parts)
+    measured = "; ".join(
+        f"plane {place.plane}: rows from {_percent(place.start)} to {_percent(place.end)} of the "
+        f"height, in {_names(place.channels)}"
+        for place in places
+    )
+    measured = measured[0].upper() + measured[1:]
+    return Finding("data_in_order", "anomaly", title, measured, rule, *parts, places)
 
 
 def _file_structure(metadata: Metadata) -> list[Finding]:
@@ -249,8 +447,13 @@ def _names(codes) -> str:
 
 
 def statistical_findings(channels: tuple[ChannelStatistics, ...]) -> tuple[Finding, ...]:
-    """The two findings that depend only on pixel statistics."""
-    return _chi_square(channels), _sample_pairs(channels)
+    """The findings that depend only on pixel statistics."""
+    return (
+        _replaced_bits(channels),
+        _data_in_order(channels),
+        _chi_square(channels),
+        _sample_pairs(channels),
+    )
 
 
 def interpret(
@@ -287,8 +490,8 @@ def summarize(findings: tuple[Finding, ...]) -> Summary:
         return Summary(
             "anomaly",
             "Statistical anomaly only",
-            "The lowest bits look unusual. Ordinary images often do, so this does not show "
-            "that anything is hidden.",
+            "Some bits of the pixels look unusual. Some ordinary images do too, so this does not "
+            "show that anything is hidden.",
         )
     return Summary(
         "ordinary",

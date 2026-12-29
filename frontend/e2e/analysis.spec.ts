@@ -109,6 +109,8 @@ test('analysis shows indicators, charts and the matching reports', async ({ page
   await expect(findings.getByText(/indicators, not proof/)).toBeVisible()
   await expect(findings.getByText('STEGOMINE payload present')).toBeVisible()
   await expect(findings.getByText('Statistical anomaly', { exact: true }).first()).toBeVisible()
+  await expect(findings.getByText('Replaced bits by plane')).toBeVisible()
+  await expect(findings.getByRole('heading', { name: 'Data stored in order' })).toBeVisible()
   await findings.getByText('What this means').nth(1).click()
   await expect(findings.getByText('Innocent explanation:').nth(1)).toBeVisible()
 
@@ -233,4 +235,80 @@ test('analysis fits small screens', async ({ page }) => {
   const stage = await page.getByRole('group', { name: /^Image area/ }).boundingBox()
   expect(stage!.height).toBeGreaterThan(120)
   expect(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)).toBe(false)
+})
+
+/** A shaded picture with fine grain. Some rows of one plane hold bits that look random, as another program would write them. */
+function marked(plane: number, from: number, to: number): typeof cover {
+  let state = 7
+  const next = () => (state = (state * 48271) % 2147483647) >> 9
+  const values = (x: number, y: number) => {
+    const value = Math.floor(120 + 45 * Math.sin(x / 41) + 25 * Math.cos(y / 23)) + (next() % 7)
+    return y >= from && y < to ? (value & ~(1 << plane)) | ((next() & 1) << plane) : value
+  }
+  return { ...cover, name: 'marked.png', buffer: samplePng(480, 320, 8, [], values) }
+}
+
+test('data in one plane is marked in the grid, the chart and both reports', async ({ page }) => {
+  await openSuspect(page, marked(2, 64, 160))
+  await analyze(page)
+  const findings = page.getByRole('region', { name: 'Findings' })
+  await expect(findings.getByText(/^Plane 2: rows from (19|20)\.\d% to (49|50)\.\d% of the height, in the red, green and blue channels$/)).toBeVisible()
+  await expect(page.getByText('Statistical anomaly only')).toBeVisible()
+
+  const statistics = page.getByRole('region', { name: 'Statistics', exact: true })
+  await choose(page, 'Data in order')
+  await expect(page.getByRole('radio', { name: 'Plane 2', exact: true })).toBeChecked()
+  await expect(statistics.getByText(/^Estimated share .* Marked: rows from/)).toBeVisible()
+  await expect(statistics.locator('.recharts-reference-area')).toHaveCount(1)
+  await expect(statistics.locator('.recharts-line')).toHaveCount(3)
+  // The choice works with the keyboard, and other planes have no mark.
+  await page.getByRole('radio', { name: 'Plane 2', exact: true }).focus()
+  await page.keyboard.press('ArrowRight')
+  await expect(page.getByRole('radio', { name: 'Plane 3', exact: true })).toBeChecked()
+  await expect(statistics.locator('.recharts-reference-area')).toHaveCount(0)
+
+  const json = JSON.parse((await saveDownload(page, () => page.getByRole('button', { name: 'Save as JSON' }).click())).data.toString())
+  await choose(page, 'Bit planes')
+  const grid = statistics.getByRole('table', { name: 'Replaced bits by plane' })
+  for (const channel of json.channels)
+    for (const { plane, estimate } of channel.weighted.planes) {
+      const name = { R: 'Red', G: 'Green', B: 'Blue' }[channel.channel as 'R' | 'G' | 'B']
+      const shown = estimate === null ? '–' : `${(Math.min(1, Math.max(0, estimate)) * 100).toFixed(1)}%`
+      await expect(grid.getByRole('button', { name: `${name}, bit ${plane}: ${shown}` })).toBeVisible()
+    }
+  await grid.getByRole('button', { name: /^Green, bit 2/ }).focus()
+  await page.keyboard.press('Enter')
+  await expect(page.getByText(/^Bit 2 of the green channel\./)).toBeVisible()
+  await expect(page.getByRole('radio', { name: 'Green channel' })).toBeChecked()
+
+  const html = await saveDownload(page, () => page.getByRole('button', { name: 'Save as HTML' }).click())
+  const viewer = await page.context().newPage()
+  await viewer.setContent(html.data.toString())
+  await expect(viewer.getByRole('img', { name: 'Estimated share of replaced bits in plane 2 by row' })).toBeVisible()
+  const shown = `${(json.channels[0].weighted.planes[2].estimate * 100).toFixed(1)}%`
+  await expect(viewer.getByRole('row').filter({ hasText: shown }).first()).toContainText('2')
+})
+
+test('unusual planes are marked in the grid', async ({ page }) => {
+  await openSuspect(page, marked(1, 0, 320))
+  await analyze(page)
+  await choose(page, 'Bit planes')
+  const grid = page.getByRole('table', { name: 'Replaced bits by plane' })
+  await expect(grid.getByRole('button', { name: /unusual$/ })).toHaveCount(3)
+  await expect(grid.getByRole('button', { name: /^Red, bit 1: .*, unusual$/ })).toBeVisible()
+})
+
+test('the new statistics fit small screens', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 780 })
+  await page.getByLabel('Stego or suspected image').setInputFiles(marked(0, 0, 100))
+  await choose(page, 'Analyze')
+  await page.getByRole('button', { name: 'Analyze image' }).click()
+  await expect(page.getByRole('heading', { name: 'Findings' })).toBeVisible()
+  await page.getByRole('button', { name: 'Evidence' }).click()
+  for (const tab of ['Bit planes', 'Data in order']) {
+    await page.getByRole('radio', { name: tab }).check()
+    expect(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth), tab).toBe(false)
+  }
+  const chart = await page.getByRole('region', { name: 'Statistics', exact: true }).locator('.recharts-wrapper').boundingBox()
+  expect(chart!.height).toBeGreaterThan(80)
 })

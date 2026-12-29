@@ -114,7 +114,12 @@ def test_baseline_describes_the_unchanged_image(client, image_id):
     experiment = start(client, image_id).json()
     channels = measure(photo())
     assert experiment["channels"][0]["histogram"] == list(channels[0].histogram)
-    assert {item["id"] for item in experiment["findings"]} == {"chi_square", "sample_pairs"}
+    assert {item["id"] for item in experiment["findings"]} == {
+        "replaced_bits",
+        "data_in_order",
+        "chi_square",
+        "sample_pairs",
+    }
     assert experiment["payload"] == {"kind": "test_data", "size_bytes": 5000, "seed": SEED}
     assert "not proof" in experiment["notice"]
 

@@ -29,14 +29,18 @@ test('configurations are compared with each other and with the original', async 
   await expect(table(page).getByText('Verified')).toHaveCount(9)
   await expect(row(page, 'Original image')).toContainText('–')
   await expect(row(page, 'RGB, 1 bit, sequential')).toContainText('Anomaly')
-  await expect(page.getByText(/they miss data in other planes \(C, D, E, F, G, H, I\)/)).toBeVisible()
+  await expect(page.getByText(/they miss data stored only there \(H, I\)/)).toBeVisible()
 
   // The first finished row is selected, and choosing another one shows its details.
   await expect(evidence(page).getByRole('heading', { name: 'A: RGB, 1 bit, sequential' })).toBeVisible()
   await row(page, 'plane 3').click()
   await expect(evidence(page).getByRole('heading', { name: 'E: RGB, plane 3, scattered' })).toBeVisible()
   await expect(evidence(page).getByText('Every byte, digest valid')).toBeVisible()
-  await expect(evidence(page).getByText('experimental measurement')).toBeVisible()
+  await expect(evidence(page).getByText(/^Replaced bits/)).toBeVisible()
+  // Every plane that the tests read holds data in one row, and that row shows it.
+  for (const plane of [2, 3, 4, 5]) await expect(row(page, `plane ${plane}`)).toContainText('Anomaly')
+  await row(page, 'plane 6').click()
+  await expect(evidence(page).getByText('Planes 6 and 7 are not estimated.')).toBeVisible()
 
   // The figures stay when the user looks at something else and comes back.
   await choose(page, 'Hide')
@@ -213,7 +217,7 @@ test('results are shown as a chart and as histograms', async ({ page }) => {
   await choose(page, 'Chart')
   const results = page.getByRole('region', { name: 'Results' })
   await expect(results.getByTestId(/^point-/)).toHaveCount(9)
-  await expect(results.getByText('Hollow points hide data in other planes')).toBeVisible()
+  await expect(results.getByText('Hollow points hide data in planes 6 and 7')).toBeVisible()
   await results.getByTestId('point-E').click()
   await expect(evidence(page).getByRole('heading', { name: 'E: RGB, plane 3, scattered' })).toBeVisible()
   expect(await violations(page)).toEqual([])

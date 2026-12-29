@@ -1,17 +1,11 @@
 import { CartesianGrid, ReferenceLine, ResponsiveContainer, Scatter, ScatterChart, Tooltip, XAxis, YAxis } from 'recharts'
 import { AXIS, GRID, TOOLTIP } from '../analysis/StatisticsPanel'
-import type { ChannelStatistics } from '../api/client'
 import { describeSettings } from '../ui/format'
 import { letter } from './configurations'
+import { EXAMINED, highestEstimate } from './findings'
 import type { Run } from './useExperiment'
 
 const COLOR = '#e8a33d'
-
-/** The highest estimate of the three channels for the lowest bit, in percent. */
-const highest = (channels: ChannelStatistics[]) => {
-  const values = channels.flatMap((item) => item.sample_pair_estimate ?? [])
-  return values.length ? Math.max(...values) * 100 : null
-}
 
 /** Round axis marks that cover all values. */
 function marks(from: number, to: number) {
@@ -33,15 +27,15 @@ interface Point {
 export default function ResultsChart({ run, onSelect }: { run: Run; onSelect: (index: number) => void }) {
   const points: Point[] = run.rows.flatMap((row, index) => {
     if (row.status !== 'done') return []
-    const estimate = highest(row.trial.channels)
+    const estimate = highestEstimate(row.trial.channels)
     const { psnr } = row.trial.quality
     if (estimate === null || psnr === null) return []
     return [{
       index, estimate, psnr, name: letter(index), label: describeSettings(row.configuration),
-      seen: row.configuration.planes.includes(0), selected: run.selected === index,
+      seen: row.configuration.planes.some((plane) => EXAMINED.includes(plane)), selected: run.selected === index,
     }]
   })
-  const original = run.experiment && highest(run.experiment.channels)
+  const original = run.experiment && highestEstimate(run.experiment.channels)
   if (!points.length) return <p className="px-3 text-muted">There are no finished results with both figures yet.</p>
   const across = marks(0, Math.max(10, original ?? 0, ...points.map((point) => point.estimate)))
   const up = marks(Math.min(...points.map((point) => point.psnr)) - 1, Math.max(...points.map((point) => point.psnr)) + 1)
@@ -56,8 +50,8 @@ export default function ResultsChart({ run, onSelect }: { run: Run; onSelect: (i
   return (
     <figure className="flex h-full flex-col px-3">
       <figcaption className="pb-1 text-xs text-muted">
-        Higher: smaller change to the image. Further right: more replaced values estimated in the lowest bit.
-        {points.some((point) => !point.seen) && ' Hollow points hide data in other planes, which this estimate does not read.'}
+        Higher: smaller change to the image. Further right: more replaced bits estimated in one of planes 0 to 5.
+        {points.some((point) => !point.seen) && ' Hollow points hide data in planes 6 and 7, which this estimate does not read.'}
       </figcaption>
       <div className="min-h-0 flex-1">
         <ResponsiveContainer>
@@ -67,12 +61,12 @@ export default function ResultsChart({ run, onSelect }: { run: Run; onSelect: (i
               {...AXIS}
               type="number"
               dataKey="estimate"
-              name="Highest sample pair estimate"
+              name="Highest estimate of replaced bits"
               domain={[0, width]}
               ticks={across}
               tickFormatter={(value) => `${value}%`}
               height={30}
-              label={{ value: 'Highest sample pair estimate', position: 'insideBottom', offset: -4, fill: '#a3abb2', fontSize: 11 }}
+              label={{ value: 'Highest estimate of replaced bits', position: 'insideBottom', offset: -4, fill: '#a3abb2', fontSize: 11 }}
             />
             <YAxis
               {...AXIS}

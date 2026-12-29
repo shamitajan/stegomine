@@ -5,6 +5,8 @@ const SHORT: Partial<Record<Finding['level'], string>> = {
 }
 
 export const TESTS = [
+  { id: 'replaced_bits', name: 'Replaced bits' },
+  { id: 'data_in_order', name: 'In order' },
   { id: 'chi_square', name: 'Chi-square' },
   { id: 'sample_pairs', name: 'Sample pairs' },
 ] as const
@@ -17,4 +19,16 @@ export function outcome(findings: Finding[], id: string) {
 
 export const estimate = (value: number | null) => (value === null ? '–' : `${(value * 100).toFixed(1)}%`)
 
-export const planeEstimate = (channel: ChannelStatistics, plane: number) => estimate(channel.plane_pair_estimates[plane] ?? null)
+export const planeEstimate = (channel: ChannelStatistics, plane: number) =>
+  estimate(shown(channel.weighted.planes[plane]?.estimate ?? null))
+
+/** Planes that the tests examine. */
+export const EXAMINED = [0, 1, 2, 3, 4, 5]
+/** Estimates can fall slightly outside 0 to 100%. */
+const shown = (value: number | null) => (value === null ? null : Math.min(1, Math.max(0, value)))
+
+/** The highest estimate of replaced bits over all channels and examined planes, in percent. */
+export function highestEstimate(channels: ChannelStatistics[]) {
+  const values = channels.flatMap((item) => item.weighted.planes.flatMap((plane) => shown(plane.estimate) ?? []))
+  return values.length ? Math.max(...values) * 100 : null
+}

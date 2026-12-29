@@ -199,6 +199,35 @@ class PlaneOut(Out):
     entropy: float
 
 
+class StretchOut(Out):
+    start: float = Field(description="First row, as a share of the height from the top.")
+    end: float
+    inside: float = Field(description="Estimated share of replaced bits in these rows.")
+    outside: float
+    strength: float = Field(description="Difference between the two, in standard errors.")
+
+
+class WeightedPlaneOut(Out):
+    plane: int
+    estimate: float | None = Field(
+        description="Estimated share of replaced bits. It can be slightly below 0 or above 1."
+    )
+    error: float | None
+    bands: list[float | None] = Field(
+        description="The estimate for up to 64 equal strips from top to bottom."
+    )
+    stretch: StretchOut | None = Field(
+        description="The run of rows that stands out most, whether or not it is unusual."
+    )
+
+
+class WeightedOut(Out):
+    residual: float | None = Field(
+        description="Mean squared distance between pixels and their prediction."
+    )
+    planes: list[WeightedPlaneOut]
+
+
 class ChannelOut(Out):
     channel: Literal["R", "G", "B"]
     histogram: list[int]
@@ -214,6 +243,7 @@ class ChannelOut(Out):
     plane_pair_estimates: list[float | None] = Field(
         description="Experimental estimates for bits 0 to 7. No finding uses them above bit 0."
     )
+    weighted: WeightedOut = Field(description="Weighted stego-image analysis of bits 0 to 5.")
 
 
 class ChunkOut(Out):
@@ -243,6 +273,13 @@ class MetadataOut(Out):
     trailing: TrailingOut | None
 
 
+class PlaceOut(Out):
+    plane: int
+    channels: list[Literal["R", "G", "B"]]
+    start: float | None = Field(description="First row, as a share of the height. Null for all.")
+    end: float | None
+
+
 class FindingOut(Out):
     id: str
     level: Level
@@ -251,6 +288,7 @@ class FindingOut(Out):
     rule: str
     meaning: str
     innocent_explanation: str
+    places: list[PlaceOut] = Field(description="Planes, channels and rows that are unusual.")
 
 
 class SummaryOut(Out):

@@ -16,11 +16,12 @@ import numpy as np
 from .. import __version__
 from ..analysis.analyze import Analysis
 from ..analysis.findings import NOTICE
+from ..analysis.weighted import PLANES, WEIGHTED_METHOD
 from ..core import views
 from ..core.image import LoadedImage
 from ..stego.engine import EmbedSettings
 from .compare import Comparison
-from .html import CHANNEL_NAMES, LEVELS, definitions, page, percent, table
+from .html import CHANNEL_NAMES, LEVELS, definitions, page, percent, share, table
 
 CHANGES_CAPTION = "Changed pixels. In a reduced picture, a mark means any change in its area"
 CHANNEL_STYLES = {"R": ("#b3372e", ""), "G": ("#23713f", "7 4"), "B": ("#2b5cc4", "2 4")}
@@ -29,6 +30,7 @@ METHODS = [
     "Chi-square test on pairs of values (Westfeld and Pfitzmann, 1999), over growing parts of "
     "the image from the top left.",
     "Sample pair analysis on neighboring pixels (Dumitrescu, Wu and Wang, 2003).",
+    WEIGHTED_METHOD,
     "MSE and PSNR over all RGB values. SSIM with an 11 by 11 Gaussian window "
     "(Wang and others, 2004).",
 ]
@@ -176,6 +178,50 @@ def _chi_chart(channels: list[dict[str, Any]]) -> str:
     )
 
 
+def _row_chart(channels: list[dict[str, Any]], place: dict[str, Any]) -> str:
+    """The estimate from the top of the image to the bottom, for the plane of a finding."""
+    lines, legend = [], []
+    for channel in channels:
+        color, dash = CHANNEL_STYLES[channel["channel"]]
+        bands = channel["weighted"]["planes"][place["plane"]]["bands"]
+        points = " ".join(
+            f"{40 + (index + 0.5) / len(bands) * 560:.1f},{170 - min(1, max(0, value)) * 150:.1f}"
+            for index, value in enumerate(bands)
+            if value is not None
+        )
+        style = f'fill="none" stroke="{color}" stroke-width="2" stroke-dasharray="{dash}"'
+        lines.append(f'<polyline points="{points}" {style}/>')
+        key = f'<svg class="key" viewBox="0 0 28 8"><path d="M0 4H28" {style}/></svg>'
+        legend.append(f"<span>{key}{CHANNEL_NAMES[channel['channel']]}</span>")
+    left, right = (40 + place[side] * 560 for side in ("start", "end"))
+    rows = f"{percent(place['start'])} to {percent(place['end'])} of the image height"
+    return (
+        '<figure class="wide"><svg viewBox="0 0 620 200" role="img" '
+        f'aria-label="Estimated share of replaced bits in plane {place["plane"]} by row">'
+        f'<rect x="{left:.1f}" y="20" width="{right - left:.1f}" height="150" fill="#fdf1da"/>'
+        '<path d="M40 20H600M40 95H600" stroke="#dcdfe1"/><path d="M40 170H600" stroke="#8a8f94"/>'
+        '<text x="34" y="24" text-anchor="end">100%</text><text x="34" y="99" text-anchor="end">'
+        '50%</text><text x="34" y="174" text-anchor="end">0%</text><text x="40" y="190">Top</text>'
+        '<text x="600" y="190" text-anchor="end">Bottom</text>'
+        f"{''.join(lines)}</svg><figcaption>Estimated share of replaced bits in plane "
+        f"{place['plane']}, from the top of the image to the bottom. Marked: {rows}. "
+        f"{' '.join(legend)}</figcaption></figure>"
+    )
+
+
+def _plane_table(channels: list[dict[str, Any]]) -> str:
+    return table(
+        ["Bit plane", *(CHANNEL_NAMES[item["channel"]] for item in channels)],
+        [
+            [
+                f"{plane} (lowest)" if plane == 0 else plane,
+                *(share(item["weighted"]["planes"][plane]["estimate"]) for item in channels),
+            ]
+            for plane in reversed(range(PLANES))
+        ],
+    )
+
+
 def to_html(data: ReportData) -> bytes:
     facts = data.facts
     image, metadata, channels = facts["image"], facts["metadata"], facts["channels"]
@@ -258,6 +304,16 @@ def to_html(data: ReportData) -> bytes:
             ],
         ),
         _chi_chart(channels),
+        "<h2>Replaced bits by plane</h2>",
+        "<p>Estimated share of replaced bits. The findings say whether this image suits the "
+        "method and which values are unusual.</p>",
+        _plane_table(channels),
+        *(
+            _row_chart(channels, place)
+            for item in facts["findings"]
+            for place in item["places"]
+            if place["start"] is not None
+        ),
         "<h2>File contents</h2>",
         table(
             ["Section", "Purpose", "Count", "Bytes"],

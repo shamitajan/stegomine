@@ -34,6 +34,11 @@ def percent(value: float | None, digits: int = 1) -> str:
     return "No result" if value is None else f"{value * 100:.{digits}f}%"
 
 
+def share(value: float | None) -> str:
+    """An estimated share. Estimates can fall slightly outside 0 to 100%."""
+    return percent(None if value is None else min(1.0, max(0.0, value)))
+
+
 STYLE = """
 :root{color-scheme:light}*{box-sizing:border-box}
 body{margin:0 auto;padding:40px 24px;max-width:900px;color:#1a1d1f;background:#fff;

@@ -43,7 +43,7 @@ test('every state meets the automated accessibility rules', async ({ page }) => 
   await choose(page, 'Analyze')
   await page.getByRole('button', { name: 'Analyze image' }).click()
   await expect(page.getByRole('heading', { name: 'Findings' })).toBeVisible()
-  for (const tab of ['Histograms', 'Bit planes', 'Chi-square']) {
+  for (const tab of ['Histograms', 'Bit planes', 'Data in order', 'Chi-square']) {
     await choose(page, tab)
     expect(await violations(page), tab).toEqual([])
   }

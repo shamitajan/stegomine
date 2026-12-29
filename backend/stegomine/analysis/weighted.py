@@ -23,6 +23,10 @@ from dataclasses import dataclass
 
 import numpy as np
 
+WEIGHTED_METHOD = (
+    "Weighted stego-image analysis of bit planes 0 to 5 (Fridrich and Goljan, 2004; Ker and "
+    "Boehme, 2008), for the whole image and for 64 strips of rows."
+)
 PLANES = 6
 BANDS = 64
 
@@ -203,7 +207,8 @@ def _stretch(sums: np.ndarray, edges: np.ndarray, rows: int) -> tuple[Stretch, f
     strength = np.where(
         error > 0, (inside_share - outside_share) / np.where(error > 0, error, 1), 0
     )
-    best = int(strength.argmax())
+    # Rounded, so that equal runs give the same choice on every computer.
+    best = int(strength.round(9).argmax())
     chosen = total[:, last[best]] - total[:, first[best]]
     # The first and last strip can be partly filled, which would lower the share inside.
     core = chosen

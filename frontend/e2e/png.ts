@@ -12,7 +12,7 @@ export function chunk(kind: string, data: Buffer): Buffer {
 }
 
 /** A landscape-like RGB test image: sky gradient, hills and a little texture. */
-export function samplePng(width = 480, height = 320, bitDepth = 8, extra: Buffer[] = []): Buffer {
+export function samplePng(width = 480, height = 320, bitDepth = 8, extra: Buffer[] = [], change = (_x: number, _y: number, value: number) => value): Buffer {
   const header = Buffer.alloc(13)
   header.writeUInt32BE(width, 0)
   header.writeUInt32BE(height, 4)
@@ -28,7 +28,7 @@ export function samplePng(width = 480, height = 320, bitDepth = 8, extra: Buffer
       const grain = (x * 7 + y * 13 + ((x * y) % 11)) % 9
       const base = near ? [38, 62, 52] : far ? [72, 98, 110] : [120 + y / 3, 150 + y / 5, 190 - y / 6]
       for (const value of base) {
-        rows[position++] = Math.min(255, Math.round(value + grain))
+        rows[position++] = change(x, y, Math.min(255, Math.round(value + grain)))
         if (bitDepth === 16) rows[position++] = 0
       }
     }

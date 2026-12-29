@@ -77,6 +77,49 @@ def test_stored_experiment_gives_the_same_result_on_every_system(client):
     assert check(client, GOLDEN.read_bytes(), experiment).json()["differences"] == []
 
 
+def test_files_from_version_1_are_compared_by_what_they_hold(client):
+    old = json.loads(GOLDEN.read_bytes())
+    assert old["format_version"] == 1
+    assert "weighted" not in old["original"]["channels"][0]
+    experiment = run_all(client, stable_scene())
+    # Rules have changed since, so the same figures may now give another level.
+    assert check(client, json.dumps(old), experiment).json()["differences"] == []
+    old["original"]["channels"][0]["histogram"][5] += 1
+    old["trials"][1]["channels"][2]["sample_pair_estimate"] += 1e-6
+    found = check(client, json.dumps(old), experiment).json()["differences"]
+    assert [(item["trial"], item["figure"]) for item in found] == [
+        (None, "Histograms"),
+        (2, "Sample pair estimates"),
+    ]
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        ["trials", 0, "channels", 0, "weighted", "planes", 3, "bands", 7],
+        ["original", "channels", 2, "weighted", "planes", 0, "estimate"],
+        ["trials", 0, "channels", 1, "weighted", "residual"],
+    ],
+)
+def test_changed_plane_estimates_are_noticed(client, saved, path):
+    experiment = run_all(client)
+    value = saved
+    for key in path:
+        value = value[key]
+    put(saved, path, value + 1e-7)
+    found = check(client, json.dumps(saved), experiment).json()["differences"]
+    assert [item["figure"] for item in found] == ["Replaced bits"]
+
+
+def test_versions_do_not_mix(client, saved):
+    """Each version has its exact fields."""
+    old = json.loads(GOLDEN.read_bytes())
+    old["format_version"] = 2
+    assert_error(check(client, json.dumps(old)), 422, "invalid_recipe")
+    saved["format_version"] = 1
+    assert_error(check(client, json.dumps(saved)), 422, "invalid_recipe")
+
+
 def test_changed_figures_are_listed(client, saved):
     experiment = run_all(client)
     changed = copy.deepcopy(saved)
@@ -144,7 +187,9 @@ def test_html_holds_the_figures_and_no_active_content(client):
         assert f"{item['quality']['ssim']:.6f}" in page.text
         assert item["pixels_sha256"] in page.text
     assert "not proof" in page.text
-    assert "miss data in other planes (number 4)" in page.text
+    assert "Replaced bits, plane 3" in page.text
+    for name in ("Replaced bits", "In order", "Chi-square", "Sample pairs"):
+        assert name in page.text
     assert "script" not in page.tags
     assert not [name for name, _ in page.attributes if name.startswith("on")]
 
@@ -166,7 +211,7 @@ def put(data, path, value):
     ("path", "value"),
     [
         (["format"], "other"),
-        (["format_version"], 2),
+        (["format_version"], 3),
         (["format_version"], True),
         (["extra"], 1),
         (["trials"], []),
@@ -187,6 +232,10 @@ def put(data, path, value):
         (["trials", 0, "quality", "channels"], {}),
         (["trials", 0, "quality", "changed_pixels"], -1),
         (["trials", 0, "channels", 0, "histogram"], [1] * 255),
+        (["trials", 0, "channels", 0, "weighted", "planes"], []),
+        (["trials", 0, "channels", 0, "weighted", "planes", 0, "bands"], [0.5] * 65),
+        (["trials", 0, "channels", 0, "weighted", "planes", 0, "estimate"], float("nan")),
+        (["trials", 0, "findings", 0, "places"], [{"plane": 9, "channels": ["R"]}]),
         (["payload", "size_bytes"], 0),
         (["payload", "size_bytes"], config.MAX_PAYLOAD_BYTES + 1),
         (["payload", "seed"], None),

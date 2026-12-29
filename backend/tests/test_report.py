@@ -77,6 +77,27 @@ def test_html_shows_the_same_results():
     assert page.tags.count("img") == 3
 
 
+def test_report_shows_replaced_bits_by_plane_and_row():
+    pixels = photo(640, 480)
+    data = np.random.default_rng(3).integers(0, 2, (144, 640, 3), np.uint8)
+    pixels[96:240] = pixels[96:240] & 0xFB | data << 2
+    image = load_png(png_bytes(pixels))
+    analysis = analyze(image)
+    made = report.collect("x.png", image, analysis)
+    facts = json.loads(report.to_json(made))
+    for saved, channel in zip(facts["channels"], analysis.channels, strict=True):
+        for plane, item in zip(saved["weighted"]["planes"], channel.weighted.planes, strict=True):
+            assert plane["estimate"] == item.estimate
+            assert plane["bands"] == list(item.bands)
+    source = report.to_html(made).decode()
+    page = Page(source)
+    for channel in analysis.channels:
+        assert f"{channel.weighted.planes[2].estimate * 100:.1f}%" in page.text
+    assert source.count("Estimated share of replaced bits in plane 2, from the top") == 1
+    (place,) = next(item for item in analysis.findings if item.id == "data_in_order").places
+    assert f"{place.start * 100:.1f}% to {place.end * 100:.1f}% of the image height" in page.text
+
+
 def test_report_without_an_original():
     data, *_ = build(with_original=False)
     assert data.facts["comparison"] is None

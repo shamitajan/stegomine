@@ -4,7 +4,7 @@ import type { Finding, ReportFormat } from '../api/client'
 import { Button, Segmented } from '../ui/controls'
 import { describeSettings, percent } from '../ui/format'
 import { letter } from './configurations'
-import { outcome, TESTS } from './findings'
+import { EXAMINED, outcome, TESTS } from './findings'
 import { ExportPanel } from './ExportPanel'
 import type { Row, Run } from './useExperiment'
 
@@ -211,7 +211,7 @@ function ResultRow({
           </td>
         </>
       ) : (
-        <td colSpan={6} className="pr-3 pl-4 text-muted">
+        <td colSpan={4 + TESTS.length} className="pr-3 pl-4 text-muted">
           <span className="inline-flex items-center gap-1.5">
             {row.status === 'running' && <LoaderCircle aria-hidden className="size-3.5 animate-spin" />}
             {row.status === 'skipped' ? `${row.message}, skipped` : STATUS[row.status]}
@@ -224,18 +224,18 @@ function ResultRow({
 
 function Notes({ run }: { run: Run }) {
   const unseen = run.rows.flatMap((row, index) =>
-    row.status === 'done' && !row.configuration.planes.includes(0) ? [letter(index)] : [],
+    row.status === 'done' && !row.configuration.planes.some((plane) => EXAMINED.includes(plane)) ? [letter(index)] : [],
   )
   const before = TESTS.filter(({ id }) => run.experiment && ['anomaly', 'mixed'].includes(outcome(run.experiment.findings, id).level))
   if (!run.experiment) return null
   return (
     <div className="space-y-1 px-3 pt-2 text-xs text-muted">
       <p>
-        PSNR is in dB. The two tests are indicators, not proof. “Ordinary” does not mean that hidden data cannot be
+        PSNR is in dB. The tests are indicators, not proof. “Ordinary” does not mean that hidden data cannot be
         found.
       </p>
       {unseen.length > 0 && (
-        <p>Both tests read only the lowest bit, so they miss data in other planes ({unseen.join(', ')}).</p>
+        <p>No test reads planes 6 and 7, so they miss data stored only there ({unseen.join(', ')}).</p>
       )}
       {before.length > 0 && (
         <p>

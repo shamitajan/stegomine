@@ -13,7 +13,7 @@ from .. import config
 from ..core.filenames import safe_filename
 from ..errors import StegomineError
 from ..stego.engine import EmbedSettings
-from .export import FORMAT, FORMAT_VERSION, ExportedExperiment
+from .export import FORMAT, VERSIONS, AnyExperiment, ExportedExperiment
 
 # Other processors and library versions may round the last digits differently.
 TOLERANCE = 1e-9
@@ -37,7 +37,7 @@ def _invalid(message: str = "This is not a complete STEGOMINE experiment file.")
     return StegomineError("invalid_recipe", message, 422)
 
 
-def parse(content: bytes) -> ExportedExperiment:
+def parse(content: bytes) -> AnyExperiment:
     if len(content) > config.MAX_RECIPE_BYTES:
         raise StegomineError(
             "recipe_too_large",
@@ -49,10 +49,11 @@ def parse(content: bytes) -> ExportedExperiment:
         envelope = _Envelope.model_validate_json(content)
         if envelope.format != FORMAT:
             raise _invalid("This file is not an exported STEGOMINE experiment.")
+        version = envelope.format_version
         # In Python, true equals 1.
-        if envelope.format_version is True or envelope.format_version != FORMAT_VERSION:
+        if type(version) is not int or version not in VERSIONS:
             raise _invalid("This experiment was exported by a different version of STEGOMINE.")
-        data = ExportedExperiment.model_validate_json(content)
+        data = VERSIONS[version].model_validate_json(content)
     except ValidationError:
         # The details would repeat parts of the file, which may be private.
         raise _invalid() from None
@@ -61,7 +62,7 @@ def parse(content: bytes) -> ExportedExperiment:
     return data.model_copy(update={"image": image})
 
 
-def _check(data: ExportedExperiment) -> None:
+def _check(data: AnyExperiment) -> None:
     """Rules between fields, which a type cannot express."""
     if (data.payload.kind == "test_data") != (data.payload.seed is not None):
         raise _invalid()
@@ -114,12 +115,16 @@ def _scalars(expected: dict, found: dict, names: dict[str, tuple[str, float]]) -
 
 
 def _statistics(expected: dict, found: dict) -> Iterator[tuple]:
-    """Compare the measurements of an image. Groups are named once, without every value."""
+    """Compare the measurements of an image. Groups are named once, without every value.
+
+    A file from an older version is compared by the figures and the rules it holds.
+    """
     groups = {
         "Histograms": ("histogram", "minimum", "maximum", "distinct_values"),
         "Entropy, mean and bit statistics": ("mean", "deviation", "entropy", "planes"),
         "Chi-square values": ("chi_square",),
         "Sample pair estimates": ("sample_pair_estimate", "plane_pair_estimates"),
+        "Replaced bits": ("weighted",),
     }
     for name, keys in groups.items():
         tolerance = WIDER_TOLERANCE if name == "Chi-square values" else TOLERANCE
@@ -127,12 +132,15 @@ def _statistics(expected: dict, found: dict) -> Iterator[tuple]:
             _same(a[key], b[key], tolerance)
             for a, b in zip(expected["channels"], found["channels"], strict=True)
             for key in keys
+            if key in a
         ):
             yield name, "", ""
-    levels = [
-        [(item["id"], item["level"]) for item in side["findings"]] for side in (expected, found)
-    ]
-    if levels[0] != levels[1]:
+    # A changed rule can change the level of the same figures.
+    now = {(item["id"], item["rule"]): item["level"] for item in found["findings"]}
+    if any(
+        now.get((item["id"], item["rule"]), item["level"]) != item["level"]
+        for item in expected["findings"]
+    ):
         yield "Test results", "", ""
 
 
@@ -168,7 +176,7 @@ def _trial(expected: dict, found: dict) -> Iterator[tuple]:
     yield from _statistics(expected, found)
 
 
-def differences(saved: ExportedExperiment, repeated: ExportedExperiment) -> list[Difference]:
+def differences(saved: AnyExperiment, repeated: ExportedExperiment) -> list[Difference]:
     """Every figure that is not the same. `repeated` must include its fingerprints."""
     old, new = saved.model_dump(), repeated.model_dump()
     result = []

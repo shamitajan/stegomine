@@ -7,17 +7,18 @@ import {
   Legend,
   Line,
   LineChart,
+  ReferenceArea,
   ReferenceLine,
   ResponsiveContainer,
   Tooltip,
   XAxis,
   YAxis,
 } from 'recharts'
-import type { ChannelStatistics } from '../api/client'
+import type { Channel, ChannelStatistics, Finding } from '../api/client'
 import { Segmented } from '../ui/controls'
 import { CHANNEL_NAMES, count } from '../ui/format'
 
-type Tab = 'histogram' | 'planes' | 'chi'
+type Tab = 'histogram' | 'planes' | 'order' | 'chi'
 
 // Checked for contrast on the panel color. The dashes tell the lines apart without color.
 const STYLES = {
@@ -35,16 +36,22 @@ export const TOOLTIP = {
   isAnimationActive: false,
 } as const
 const compact = new Intl.NumberFormat('en-US', { notation: 'compact' })
+const PLANES = [5, 4, 3, 2, 1, 0]
 const share = (value: number) => `${(value * 100).toFixed(1)}%`
+/** Estimates can fall slightly outside 0 to 100%. */
+const percentage = (value: number | null) => (value === null ? '–' : share(Math.min(1, Math.max(0, value))))
 
 export default function StatisticsPanel({
   name,
   channels,
+  findings,
   onPlane,
 }: {
   name: string
   channels: ChannelStatistics[]
-  onPlane: (plane: number) => void
+  findings: Finding[]
+  /** Without a channel, the viewer keeps the one it shows. */
+  onPlane: (plane: number, channel?: Channel) => void
 }) {
   const [tab, setTab] = useState<Tab>('histogram')
   const [open, setOpen] = useState(true)
@@ -60,6 +67,7 @@ export default function StatisticsPanel({
             options={[
               { value: 'histogram', label: 'Histograms' },
               { value: 'planes', label: 'Bit planes' },
+              { value: 'order', label: 'In order', name: 'Data in order' },
               { value: 'chi', label: 'Chi-square' },
             ]}
             onChange={(next) => {
@@ -81,7 +89,8 @@ export default function StatisticsPanel({
       {open && (
         <div className="h-60 overflow-y-auto px-3 pb-3 max-lg:h-48">
           {tab === 'histogram' && <Histograms channels={channels} />}
-          {tab === 'planes' && <Planes channels={channels} onPlane={onPlane} />}
+          {tab === 'planes' && <Planes channels={channels} findings={findings} onPlane={onPlane} />}
+          {tab === 'order' && <InOrder channels={channels} findings={findings} />}
           {tab === 'chi' && <ChiSquare channels={channels} />}
         </div>
       )}
@@ -155,14 +164,104 @@ function ChannelLines({ channels }: { channels: ChannelStatistics[] }) {
 
 const legendText = (value: string) => <span className="text-ink">{value}</span>
 
-function Planes({ channels, onPlane }: { channels: ChannelStatistics[]; onPlane: (plane: number) => void }) {
+/** The estimate for each plane and channel. Every cell opens that bit plane in the viewer. */
+function ReplacedBits({ channels, findings, onPlane }: { channels: ChannelStatistics[]; findings: Finding[]; onPlane: (plane: number, channel: Channel) => void }) {
+  const finding = findings.find((item) => item.id === 'replaced_bits')
+  return (
+    <table aria-label="Replaced bits by plane" className="h-fit w-full text-right whitespace-nowrap tabular-nums">
+      <caption className="pb-1 text-left text-xs whitespace-normal text-muted">
+        Estimated share of replaced bits. {finding?.level === 'no_result' ? 'Not reliable for this image. ' : ''}Choose a value to see that plane.
+      </caption>
+      <thead className="text-muted">
+        <tr>
+          <th scope="col" className="text-left font-normal">Plane</th>
+          {channels.map((item) => (
+            <th key={item.channel} scope="col" className="pr-1.5 font-normal">{CHANNEL_NAMES[item.channel]}</th>
+          ))}
+        </tr>
+      </thead>
+      <tbody>
+        {PLANES.map((plane) => {
+          const marked = finding?.places.find((place) => place.plane === plane)?.channels ?? []
+          return (
+            <tr key={plane} className="border-t border-line">
+              <th scope="row" className="text-left font-normal">Bit {plane}</th>
+              {channels.map((item) => {
+                const text = percentage(item.weighted.planes[plane]!.estimate)
+                const unusual = marked.includes(item.channel)
+                return (
+                  <td key={item.channel}>
+                    <button
+                      type="button"
+                      aria-label={`${CHANNEL_NAMES[item.channel]}, bit ${plane}: ${text}${unusual ? ', unusual' : ''}`}
+                      onClick={() => onPlane(plane, item.channel)}
+                      className={`rounded border px-1.5 py-px hover:bg-raised ${unusual ? 'border-ore font-semibold text-ore' : 'border-transparent'}`}
+                    >
+                      {text}
+                    </button>
+                  </td>
+                )
+              })}
+            </tr>
+          )
+        })}
+      </tbody>
+    </table>
+  )
+}
+
+/** The share of replaced bits from the top of the image to the bottom, for one plane. */
+function InOrder({ channels, findings }: { channels: ChannelStatistics[]; findings: Finding[] }) {
+  const places = findings.find((item) => item.id === 'data_in_order')?.places ?? []
+  const [plane, setPlane] = useState(places[0]?.plane ?? 0)
+  const strips = channels.map((item) => item.weighted.planes[plane]!.bands)
+  const here = places.filter((place) => place.plane === plane && place.start !== null)
+  const data = strips[0]!.map((_, index) => ({
+    middle: (index + 0.5) / strips[0]!.length,
+    ...Object.fromEntries(channels.map((item, at) => [item.channel, strips[at]![index]])),
+  }))
+  return (
+    <figure className="flex h-full min-h-44 flex-col">
+      <figcaption className="flex flex-wrap items-center gap-x-4 gap-y-1 pb-1 text-xs text-muted">
+        <span className="min-w-0 flex-1 basis-72">
+          Estimated share of replaced bits from the top of the image to the bottom. Data stored in order raises it in
+          one run of rows.{' '}
+          {here.map((place) => `Marked: rows from ${share(place.start!)} to ${share(place.end!)} of the height.`).join(' ')}
+        </span>
+        <Segmented label="Plane" value={plane} options={[0, 1, 2, 3, 4, 5].map((bit) => ({ value: bit, label: String(bit), name: `Plane ${bit}` }))} onChange={setPlane} />
+      </figcaption>
+      {strips.every((strip) => strip.every((value) => value === null)) ? (
+        <p className="text-muted">No pixel of this image can be used for this plane.</p>
+      ) : (
+        <div className="min-h-0 flex-1">
+          <ResponsiveContainer>
+            <LineChart data={data} margin={{ top: 6, right: 12, bottom: 0, left: 0 }}>
+              <CartesianGrid {...GRID} vertical={false} />
+              <XAxis {...AXIS} dataKey="middle" type="number" domain={[0, 1]} ticks={[0, 0.25, 0.5, 0.75, 1]} tickFormatter={(value) => (value === 0 ? 'Top' : value === 1 ? 'Bottom' : `${value * 100}%`)} height={18} />
+              <YAxis {...AXIS} axisLine={false} domain={[0, 1]} allowDataOverflow ticks={[0, 0.5, 1]} width={40} tickFormatter={(value) => `${value * 100}%`} />
+              {here.map((place) => (
+                <ReferenceArea key={`${place.start}`} x1={place.start!} x2={place.end!} fill="#e8a33d" fillOpacity={0.16} stroke="#e8a33d" strokeDasharray="4 3" />
+              ))}
+              <Tooltip {...TOOLTIP} labelFormatter={(value) => `${share(Number(value))} from the top`} formatter={(value) => share(Number(value))} />
+              <Legend iconType="plainline" itemSorter={null} formatter={legendText} height={20} />
+              {ChannelLines({ channels })}
+            </LineChart>
+          </ResponsiveContainer>
+        </div>
+      )}
+    </figure>
+  )
+}
+
+function Planes({ channels, findings, onPlane }: { channels: ChannelStatistics[]; findings: Finding[]; onPlane: (plane: number, channel?: Channel) => void }) {
   const planes = [7, 6, 5, 4, 3, 2, 1, 0]
   const data = planes.map((plane) => ({
     plane,
     ...Object.fromEntries(channels.map((item) => [item.channel, item.planes[plane]!.transitions])),
   }))
   return (
-    <div className="grid gap-4 lg:grid-cols-2">
+    <div className="grid gap-x-6 gap-y-4 md:grid-cols-2 2xl:grid-cols-3">
+      <ReplacedBits channels={channels} findings={findings} onPlane={onPlane} />
       <figure className="flex h-56 min-w-0 flex-col max-lg:h-44">
         <figcaption className="pb-1 text-xs text-muted">
           Neighboring pixels whose bits differ. Random bits differ about half the time.

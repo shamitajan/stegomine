@@ -4,20 +4,21 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 from html import escape
-from typing import TYPE_CHECKING, Annotated, Any, Literal
+from typing import TYPE_CHECKING, Annotated, Any, Generic, Literal, TypeVar
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StringConstraints
 
 from .. import __version__, config
 from ..analysis.findings import NOTICE, Level
-from ..forensics.html import CHANNEL_NAMES, LEVELS, definitions, page, percent, table
+from ..analysis.weighted import BANDS, PLANES, WEIGHTED_METHOD
+from ..forensics.html import CHANNEL_NAMES, LEVELS, definitions, page, percent, share, table
 
 if TYPE_CHECKING:
-    from ..analysis.statistics import ChannelStatistics
     from ..api.store import Experiment
 
 FORMAT = "stegomine-experiment"
-FORMAT_VERSION = 1
+# Version 1 was written by STEGOMINE 1.1.0 and can still be read.
+FORMAT_VERSION = 2
 METHODS = [
     "Data replaces bits of the chosen planes. Test data is random-looking and made from a seed.",
     "MSE and PSNR over all RGB values. SSIM with an 11 by 11 Gaussian window "
@@ -25,6 +26,7 @@ METHODS = [
     "Chi-square test on pairs of values (Westfeld and Pfitzmann, 1999) and sample pair analysis "
     "(Dumitrescu, Wu and Wang, 2003). Both read only the lowest bit.",
     "The pair estimates above bit 0 are experimental and have no alarm level.",
+    WEIGHTED_METHOD,
 ]
 
 Hash = Annotated[str, StringConstraints(pattern=r"\A[0-9a-f]{64}\z")]
@@ -101,7 +103,7 @@ class ExportedChiPoint(Strict):
     p_value: Share | None
 
 
-class ExportedChannel(Strict):
+class ExportedChannelV1(Strict):
     channel: ChannelName
     histogram: Annotated[list[Count], Field(min_length=256, max_length=256)]
     minimum: Annotated[int, Field(ge=0, le=255)]
@@ -116,7 +118,39 @@ class ExportedChannel(Strict):
     plane_pair_estimates: Annotated[list[float | None], Field(min_length=8, max_length=8)]
 
 
-class ExportedFinding(Strict):
+class ExportedStretch(Strict):
+    start: Share
+    end: Share
+    inside: float
+    outside: float
+    strength: float
+
+
+class ExportedWeightedPlane(Strict):
+    plane: Annotated[int, Field(ge=0, lt=PLANES)]
+    estimate: float | None
+    error: float | None
+    bands: Annotated[list[float | None], Field(max_length=BANDS)]
+    stretch: ExportedStretch | None
+
+
+class ExportedWeighted(Strict):
+    residual: float | None
+    planes: Annotated[list[ExportedWeightedPlane], Field(min_length=PLANES, max_length=PLANES)]
+
+
+class ExportedChannel(ExportedChannelV1):
+    weighted: ExportedWeighted
+
+
+class ExportedPlace(Strict):
+    plane: Annotated[int, Field(ge=0, lt=PLANES)]
+    channels: Annotated[list[ChannelName], Field(min_length=1, max_length=3)]
+    start: Share | None
+    end: Share | None
+
+
+class ExportedFindingV1(Strict):
     id: Name
     level: Level
     title: Text
@@ -126,40 +160,57 @@ class ExportedFinding(Strict):
     innocent_explanation: Text
 
 
-Channels = Annotated[list[ExportedChannel], Field(min_length=3, max_length=3)]
-Findings = Annotated[list[ExportedFinding], Field(max_length=10)]
+class ExportedFinding(ExportedFindingV1):
+    places: Annotated[list[ExportedPlace], Field(max_length=PLANES)]
 
 
-class ExportedOriginal(Strict):
-    channels: Channels
-    findings: Findings
+ChannelModel = TypeVar("ChannelModel", bound=ExportedChannelV1)
+FindingModel = TypeVar("FindingModel", bound=ExportedFindingV1)
 
 
-class ExportedTrial(Strict):
+class ExportedMeasurements(Strict, Generic[ChannelModel, FindingModel]):
+    channels: Annotated[list[ChannelModel], Field(min_length=3, max_length=3)]
+    findings: Annotated[list[FindingModel], Field(max_length=10)]
+
+
+class ExportedTrialBase(ExportedMeasurements[ChannelModel, FindingModel]):
     number: Annotated[int, Field(ge=1, le=config.MAX_TRIALS)]
     settings: ExportedSettings
     seed: Seed | None
     capacity_bytes: Count
     recovered: bool
     quality: ExportedQuality
-    channels: Channels
-    findings: Findings
     embed_ms: float
     extract_ms: float
     pixels_sha256: Hash | None
 
 
-class ExportedExperiment(Strict):
+class ExportedBase(Strict, Generic[ChannelModel, FindingModel]):
     format: Literal["stegomine-experiment"]
-    format_version: Literal[1]
+    format_version: int
     tool_version: Name
     created_at: AwareDatetime
     notice: Text
     methods: Annotated[list[Text], Field(max_length=20)]
     image: ExportedImage
     payload: ExportedPayload
-    original: ExportedOriginal
-    trials: Annotated[list[ExportedTrial], Field(min_length=1, max_length=config.MAX_TRIALS)]
+    original: ExportedMeasurements[ChannelModel, FindingModel]
+    trials: Annotated[
+        list[ExportedTrialBase[ChannelModel, FindingModel]],
+        Field(min_length=1, max_length=config.MAX_TRIALS),
+    ]
+
+
+class ExportedExperimentV1(ExportedBase[ExportedChannelV1, ExportedFindingV1]):
+    format_version: Literal[1]
+
+
+class ExportedExperiment(ExportedBase[ExportedChannel, ExportedFinding]):
+    format_version: Literal[2]
+
+
+VERSIONS = {1: ExportedExperimentV1, 2: ExportedExperiment}
+AnyExperiment = ExportedExperimentV1 | ExportedExperiment
 
 
 def _plain(item: Any) -> Any:
@@ -171,14 +222,6 @@ def _plain(item: Any) -> Any:
     if isinstance(item, (list, tuple)):
         return [_plain(value) for value in item]
     return item
-
-
-def _channels(channels: tuple[ChannelStatistics, ...]) -> list[dict[str, Any]]:
-    """The figures that this format holds."""
-    return [
-        {name: _plain(getattr(channel, name)) for name in ExportedChannel.model_fields}
-        for channel in channels
-    ]
 
 
 def collect(
@@ -209,7 +252,7 @@ def collect(
             sha256=payload.sha256 if show else None,
         ),
         original={
-            "channels": _channels(experiment.channels),
+            "channels": _plain(experiment.channels),
             "findings": _plain(experiment.findings),
         },
         trials=[
@@ -225,7 +268,7 @@ def collect(
                 "capacity_bytes": trial.capacity_bytes,
                 "recovered": trial.recovered,
                 "quality": _plain(trial.quality),
-                "channels": _channels(trial.channels),
+                "channels": _plain(trial.channels),
                 "findings": _plain(trial.findings),
                 "embed_ms": trial.embed_ms,
                 "extract_ms": trial.extract_ms,
@@ -261,8 +304,8 @@ def _similarity(value: float | None) -> str:
 def to_html(data: ExportedExperiment) -> bytes:
     image, payload, original = data.image, data.payload, data.original
     kinds = {"text": "Message", "file": "File", "test_data": "Test data"}
-    tests = ("chi_square", "sample_pairs")
-    unseen = [str(trial.number) for trial in data.trials if 0 not in trial.settings.planes]
+    tests = ("replaced_bits", "data_in_order", "chi_square", "sample_pairs")
+    unseen = [str(trial.number) for trial in data.trials if min(trial.settings.planes) >= PLANES]
     created = data.created_at.isoformat()
     sections = [
         f"<h1>Algorithm Playground results</h1><p class='sub'>{escape(image.filename)}. "
@@ -287,6 +330,8 @@ def to_html(data: ExportedExperiment) -> bytes:
                 "Used",
                 "PSNR",
                 "SSIM",
+                "Replaced bits",
+                "In order",
                 "Chi-square",
                 "Sample pairs",
                 "Recovered",
@@ -312,11 +357,11 @@ def to_html(data: ExportedExperiment) -> bytes:
     ]
     if unseen:
         sections.append(
-            "<p>Both tests read only the lowest bit, so they miss data in other planes "
+            "<p>No test reads planes 6 and 7, so they miss data stored only there "
             f"(number {', '.join(unseen)}).</p>"
         )
     for trial in data.trials:
-        planes = sorted({0, *trial.settings.planes})
+        planes = [p for p in sorted({0, *trial.settings.planes}) if p < PLANES]
         quality = trial.quality
         sections += [
             f"<h2>{trial.number}. {escape(describe(trial.settings))}</h2>",
@@ -341,7 +386,7 @@ def to_html(data: ExportedExperiment) -> bytes:
                     "MSE",
                     "PSNR",
                     "SSIM",
-                    *(f"Pair estimate, plane {plane}" for plane in planes),
+                    *(f"Replaced bits, plane {plane}" for plane in planes),
                 ],
                 [
                     [
@@ -350,8 +395,8 @@ def to_html(data: ExportedExperiment) -> bytes:
                         _decibels(quality.channels[after.channel].psnr),
                         _similarity(quality.channels[after.channel].ssim),
                         *(
-                            f"{percent(before.plane_pair_estimates[plane])} to "
-                            f"{percent(after.plane_pair_estimates[plane])}"
+                            f"{share(before.weighted.planes[plane].estimate)} to "
+                            f"{share(after.weighted.planes[plane].estimate)}"
                             for plane in planes
                         ),
                     ]

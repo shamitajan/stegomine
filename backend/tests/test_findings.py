@@ -1,5 +1,6 @@
 import struct
 import zlib
+from dataclasses import replace
 
 import numpy as np
 import pytest
@@ -144,5 +145,123 @@ def test_summary_names_the_strongest_evidence():
 def test_statistical_findings_ignore_the_header():
     channels = measure(embed(photo(), random_file(14_000), EmbedSettings()))
     found = statistical_findings(channels)
-    assert [item.id for item in found] == ["chi_square", "sample_pairs"]
-    assert found[0].level == "anomaly"
+    assert [item.id for item in found] == [
+        "replaced_bits",
+        "data_in_order",
+        "chi_square",
+        "sample_pairs",
+    ]
+    assert found[2].level == "anomaly"
+
+
+def replaced(pixels, plane, *, rows=slice(None), channels=(0, 1, 2), share=1.0, seed=5):
+    """Overwrite a random part of one plane, without using the application's own writer."""
+    chance = np.random.default_rng(seed)
+    result = pixels.copy()
+    for channel in channels:
+        part = result[rows, :, channel]
+        data = chance.integers(0, 2, part.shape, np.uint8) << plane
+        changed = part & np.uint8(255 - (1 << plane)) | data
+        result[rows, :, channel] = np.where(chance.random(part.shape) < share, changed, part)
+    return result
+
+
+def statistical(pixels):
+    return {item.id: item for item in statistical_findings(measure(pixels))}
+
+
+@pytest.mark.parametrize("plane", range(6))
+def test_scattered_data_is_found_in_its_plane(plane):
+    found = statistical(replaced(photo(640, 480), plane, share=0.15))
+    assert found["replaced_bits"].level == "anomaly"
+    assert [place.plane for place in found["replaced_bits"].places] == [plane]
+    assert found["replaced_bits"].places[0].channels == ("R", "G", "B")
+    assert found["replaced_bits"].places[0].start is None
+    assert f"lane {plane}: red 1" in found["replaced_bits"].measured
+    assert found["data_in_order"].level == "ordinary"
+
+
+@pytest.mark.parametrize("plane", range(6))
+def test_rows_that_hold_data_are_marked(plane):
+    found = statistical(replaced(photo(640, 480), plane, rows=slice(96, 240)))
+    assert found["data_in_order"].level == "anomaly"
+    (place,) = found["data_in_order"].places
+    assert (place.plane, place.channels) == (plane, ("R", "G", "B"))
+    assert place.start == pytest.approx(0.2, abs=0.02)
+    assert place.end == pytest.approx(0.5, abs=0.02)
+    # The rest of the image is untouched, so the plane as a whole is not blamed.
+    assert found["replaced_bits"].level == "mixed"
+    assert "only in some rows" in found["replaced_bits"].measured
+
+
+@pytest.mark.parametrize("channel", range(3))
+def test_one_channel_alone_can_be_unusual(channel):
+    name = "RGB"[channel]
+    scattered = statistical(replaced(photo(640, 480), 0, channels=(channel,), share=0.3))
+    assert scattered["replaced_bits"].places[0].channels == (name,)
+    ordered = statistical(replaced(photo(640, 480), 1, channels=(channel,), rows=slice(0, 120)))
+    assert ordered["data_in_order"].places[0].channels == (name,)
+    assert ordered["data_in_order"].places[0].end == pytest.approx(0.25, abs=0.02)
+
+
+def test_one_channel_of_plane_5_is_only_mixed():
+    found = statistical(replaced(photo(640, 480), 5, channels=(1,), share=0.3))["replaced_bits"]
+    assert (found.level, found.places) == ("mixed", ())
+    assert "plane 5" in found.measured.lower() and "only in one channel" in found.measured
+
+
+def test_images_without_usable_pixels_have_no_result():
+    for value in (0, 255):
+        found = statistical(np.full((200, 200, 3), value, np.uint8))
+        assert found["replaced_bits"].level == "no_result"
+        assert found["data_in_order"].level == "no_result"
+    assert statistical(noise(5, 5))["replaced_bits"].level == "no_result"
+
+
+@pytest.mark.parametrize(
+    "pixels",
+    [
+        np.full((200, 300, 3), 90, np.uint8),
+        np.dstack([np.tile(np.arange(300) // 3 + 60, (200, 1)).astype(np.uint8)] * 3),
+        photo(500, 400),
+        photo(200, 150, seed=8),
+    ],
+)
+def test_plain_pictures_raise_no_new_alarm(pixels):
+    found = statistical(pixels)
+    assert found["replaced_bits"].level == "ordinary"
+    assert found["data_in_order"].level == "ordinary"
+    assert found["replaced_bits"].places == found["data_in_order"].places == ()
+
+
+def test_older_tests_need_support_from_the_new_estimate():
+    """Without it their result stays visible as mixed signals."""
+    channels = measure(replaced(photo(), 0))
+    levels = {item.id: item.level for item in statistical_findings(channels)}
+    assert (levels["chi_square"], levels["sample_pairs"]) == ("anomaly", "anomaly")
+
+    def untouched(channel):
+        plane = replace(channel.weighted.planes[0], estimate=0.0)
+        planes = (plane, *channel.weighted.planes[1:])
+        return replace(channel, weighted=replace(channel.weighted, planes=planes))
+
+    found = {item.id: item for item in statistical_findings(tuple(map(untouched, channels)))}
+    for name in ("chi_square", "sample_pairs"):
+        assert found[name].level == "mixed"
+        assert "estimate of replaced bits does not agree" in found[name].measured
+
+    def missing(channel):
+        plane = replace(channel.weighted.planes[0], estimate=None, error=None, stretch=None)
+        planes = (plane, *channel.weighted.planes[1:])
+        return replace(channel, weighted=replace(channel.weighted, planes=planes))
+
+    found = {item.id: item for item in statistical_findings(tuple(map(missing, channels)))}
+    assert found["sample_pairs"].level == "anomaly"
+
+
+def test_least_significant_bit_matching_is_not_claimed():
+    """Adding or subtracting 1 leaves none of the traces that these tests look for."""
+    pixels = photo(640, 480)
+    change = np.random.default_rng(3).integers(-1, 2, pixels.shape)
+    found = statistical(np.clip(pixels + change, 0, 255).astype(np.uint8))
+    assert found["replaced_bits"].level == "ordinary"

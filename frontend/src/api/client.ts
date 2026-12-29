@@ -84,6 +84,28 @@ export interface ChannelStatistics {
   sample_pair_estimate: number | null
   /** Experimental estimates for bits 0 to 7. */
   plane_pair_estimates: (number | null)[]
+  /** Weighted stego-image analysis of bits 0 to 5. */
+  weighted: {
+    residual: number | null
+    planes: {
+      plane: number
+      /** Estimated share of replaced bits. It can be a little below 0 or above 1. */
+      estimate: number | null
+      error: number | null
+      /** The estimate for equal strips from top to bottom. */
+      bands: (number | null)[]
+      /** The run of rows that stands out most, whether or not it is unusual. */
+      stretch: { start: number; end: number; inside: number; outside: number; strength: number } | null
+    }[]
+  }
+}
+
+/** Where a finding points. Rows are shares of the image height. */
+export interface Place {
+  plane: number
+  channels: Channel[]
+  start: number | null
+  end: number | null
 }
 
 export type Level = 'confirmed' | 'suspected' | 'anomaly' | 'mixed' | 'ordinary' | 'no_result'
@@ -96,6 +118,7 @@ export interface Finding {
   rule: string
   meaning: string
   innocent_explanation: string
+  places: Place[]
 }
 
 export interface Metadata {

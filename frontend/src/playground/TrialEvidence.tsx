@@ -6,7 +6,7 @@ import { Button, Facts, Problem, Section } from '../ui/controls'
 import { CHANNEL_NAMES, count, describeSettings } from '../ui/format'
 import type { Case } from '../workspace/useCase'
 import { letter } from './configurations'
-import { outcome, planeEstimate, TESTS } from './findings'
+import { EXAMINED, outcome, planeEstimate, TESTS } from './findings'
 import type { DoneRow } from './useExperiment'
 
 const time = (value: number) => (value < 1000 ? `${value.toFixed(1)} ms` : `${(value / 1000).toFixed(2)} s`)
@@ -74,7 +74,7 @@ export function TrialEvidence({
           ])}
         />
         <table className="w-full text-right tabular-nums">
-          <caption className="pb-1 text-left text-muted">Estimated share of replaced values</caption>
+          <caption className="pb-1 text-left text-muted">Estimated share of replaced bits</caption>
           <thead className="text-muted">
             <tr>
               <th scope="col" className="text-left font-normal">Plane</th>
@@ -103,8 +103,8 @@ export function TrialEvidence({
           ))}
         </table>
         <p className="text-xs text-muted">
-          Compare before with after. Some unchanged small photographs gave over 50% in plane 0 in a test.
-          {planes.length > 1 && ' For planes above 0 this is an experimental measurement without an alarm level.'}
+          Compare before with after. Drawings and some small photographs give high values without hidden data.
+          {planes.some((plane) => !EXAMINED.includes(plane)) && ' Planes 6 and 7 are not estimated.'}
         </p>
       </Section>
 

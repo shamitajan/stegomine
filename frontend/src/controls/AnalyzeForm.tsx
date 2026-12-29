@@ -41,7 +41,7 @@ export function AnalyzeForm({ state, onAnalyzed }: { state: Case; onAnalyzed: ()
         </Button>
         <p className="text-xs text-muted">
           {evidence
-            ? 'Measures color channels, lowest bits and file contents. The results are indicators, not proof.'
+            ? 'Measures color channels, bit planes and file contents. The results are indicators, not proof.'
             : 'Open an image above to analyze it.'}
         </p>
       </Section>
