@@ -3,8 +3,8 @@ import { api, ApiError, type Analysis, type Detection, type HideRequest, type Im
 import { saveBlob } from '../ui/save'
 
 export type Slot = 'original' | 'suspect'
-export type Operation = 'hide' | 'extract' | 'analyze'
-export type Task = 'upload-original' | 'upload-suspect' | 'hide' | 'extract' | 'analyze' | 'report'
+export type Operation = 'hide' | 'extract' | 'analyze' | 'playground'
+export type Task = 'upload-original' | 'upload-suspect' | 'hide' | 'extract' | 'analyze' | 'report' | 'experiment'
 
 export interface Evidence {
   image: ImageInfo
@@ -12,7 +12,7 @@ export interface Evidence {
   analysis?: Analysis
 }
 
-const messageOf = (error: unknown) =>
+export const messageOf = (error: unknown) =>
   error instanceof ApiError ? error.message : 'Something went wrong. Try again.'
 
 /** One investigation: up to two images and everything learned about them. */
@@ -128,7 +128,7 @@ export function useCase() {
 
   return {
     limits, notice, dismissNotice: useCallback(() => setNotice(null), []), images, active, setActive, recovered, task, problem,
-    upload, open, close: (slot: Slot) => place(slot, null), hide, extract, analyze, report, forget,
+    upload, open, close: (slot: Slot) => place(slot, null), hide, extract, analyze, report, forget, run,
   }
 }
 

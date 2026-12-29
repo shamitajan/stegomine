@@ -1,0 +1,134 @@
+import { useCallback, useRef, useState } from 'react'
+import { api, ApiError, type ContentPayload, type Experiment, type TestPayload, type Trial } from '../api/client'
+import { payloadBytes } from '../controls/useCapacity'
+import type { Case } from '../workspace/useCase'
+import { keyOf, newSeed, SETS, type Configuration } from './configurations'
+
+export interface PlaygroundDraft {
+  kind: 'test_data' | 'text' | 'file'
+  /** Size of the test data as typed. */
+  size: string
+  text: string
+  file: File | null
+  seed: string
+  configurations: Configuration[]
+}
+
+export type Row = { configuration: Configuration } & (
+  | { status: 'waiting' | 'running' | 'stopped' }
+  | { status: 'skipped'; message: string }
+  | { status: 'done'; trial: Trial }
+)
+
+export interface Run {
+  imageId: string
+  running: boolean
+  /** Identifies the inputs, to notice later edits. */
+  inputs: string
+  seed: string
+  payload: ContentPayload | TestPayload
+  experiment: Experiment | null
+  rows: Row[]
+  selected: number | null
+}
+
+export type DoneRow = Extract<Row, { status: 'done' }> & { index: number }
+
+export const draftBytes = (draft: PlaygroundDraft) =>
+  draft.kind === 'test_data' ? Number(draft.size) : payloadBytes(draft)
+
+const inputsOf = (draft: PlaygroundDraft) =>
+  JSON.stringify([
+    draft.kind,
+    draft.kind === 'test_data' ? draft.size : draft.kind === 'text' ? draft.text : [draft.file?.name, draft.file?.size, draft.file?.lastModified],
+    draft.seed,
+    draft.configurations.map(keyOf),
+  ])
+
+const payloadOf = (draft: PlaygroundDraft): ContentPayload | TestPayload => {
+  if (draft.kind === 'test_data') return { kind: 'test_data', bytes: Number(draft.size), seed: draft.seed }
+  return draft.kind === 'text' ? { kind: 'text', text: draft.text } : { kind: 'file', file: draft.file! }
+}
+
+/** The configuration list and the latest run. Kept while the user switches between operations. */
+export function useExperiment(state: Case) {
+  const imageId = state.images.original?.image.id
+  const [draft, setDraft] = useState<PlaygroundDraft>(() => ({
+    kind: 'test_data', size: '5000', text: '', file: null, seed: newSeed(), configurations: SETS[0]!.make(),
+  }))
+  const [latest, setLatest] = useState<Run | null>(null)
+  const abort = useRef<AbortController | null>(null)
+  // Results belong to one image and disappear with it.
+  const run = latest?.imageId === imageId ? latest : null
+
+  const change = useCallback(
+    (next: Partial<PlaygroundDraft>) => setDraft((current) => ({ ...current, ...next })),
+    [],
+  )
+
+  const start = () => {
+    if (!imageId) return
+    const { signal } = (abort.current = new AbortController())
+    const payload = payloadOf(draft)
+    const { seed, configurations } = draft
+    const update = (next: (current: Run) => Run) => setLatest((current) => current && next(current))
+    const setRow = (index: number, row: Row) =>
+      update((current) => ({
+        ...current,
+        rows: current.rows.map((old, i) => (i === index ? row : old)),
+        // Show the first result at once, and leave later choices to the user.
+        selected: current.selected ?? (row.status === 'done' ? index : null),
+      }))
+
+    const previous = latest?.experiment
+    if (previous) api.removeExperiment(previous.id).catch(() => {}) // It expires on its own.
+    setLatest({
+      imageId, running: true, inputs: inputsOf(draft), seed, payload, experiment: null, selected: null,
+      rows: configurations.map((configuration) => ({ configuration, status: 'waiting' })),
+    })
+    return state.run('experiment', async () => {
+      try {
+        const experiment = await api.startExperiment(imageId, payload, signal)
+        update((current) => ({ ...current, experiment }))
+        for (const [index, configuration] of configurations.entries()) {
+          setRow(index, { configuration, status: 'running' })
+          try {
+            const trial = await api.runTrial(experiment.id, configuration, seed, payload, signal)
+            setRow(index, { configuration, status: 'done', trial })
+          } catch (error) {
+            // Only this row is affected when its settings hold too little.
+            if (!(error instanceof ApiError && error.code === 'capacity_exceeded')) throw error
+            setRow(index, { configuration, status: 'skipped', message: 'Too large' })
+          }
+        }
+      } catch (error) {
+        if (!signal.aborted) throw error
+      } finally {
+        update((current) => ({
+          ...current,
+          running: false,
+          rows: current.rows.map((row) =>
+            row.status === 'waiting' || row.status === 'running'
+              ? { configuration: row.configuration, status: 'stopped' }
+              : row,
+          ),
+        }))
+      }
+    })
+  }
+
+  const row = run?.selected != null ? run.rows[run.selected] : undefined
+  return {
+    draft,
+    change,
+    run,
+    start,
+    stop: () => abort.current?.abort(),
+    select: (selected: number) => setLatest((current) => current && { ...current, selected }),
+    selected: row?.status === 'done' ? { ...row, index: run!.selected! } : null,
+    /** The list no longer matches the results. */
+    changed: run !== null && run.inputs !== inputsOf(draft),
+  }
+}
+
+export type ExperimentState = ReturnType<typeof useExperiment>

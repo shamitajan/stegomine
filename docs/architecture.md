@@ -52,6 +52,7 @@ drops the oldest first, and removes images an hour after their last use.
 | `App.tsx` | Layout, and which operation and view are active |
 | `workspace/` | The open images, running tasks, session history and comparison |
 | `controls/` | Image slots and the Hide, Extract and Analyze forms |
+| `playground/` | Configuration list, running experiments and their results |
 | `viewer/` | Zoom, comparison views, channel and bit-plane choice, pixel values |
 | `evidence/` | Capacity, payloads, findings, statistics and metadata |
 | `analysis/` | Charts. Loaded only after the first analysis |

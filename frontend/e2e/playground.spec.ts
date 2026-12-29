@@ -1,0 +1,205 @@
+import AxeBuilder from '@axe-core/playwright'
+import { expect, test, type Page } from '@playwright/test'
+import { choose, cover, evidence, openOriginal, watchPage } from './helpers'
+import { samplePng } from './png'
+
+watchPage()
+
+const table = (page: Page) => page.getByRole('table', { name: 'Results by configuration' })
+const row = (page: Page, name: string) => table(page).getByRole('row').filter({ hasText: name })
+const run = (page: Page) => page.getByRole('button', { name: /^Run \d+ configurations?$/ })
+const finished = (page: Page) => expect(run(page)).toBeVisible({ timeout: 20_000 })
+const openPlayground = async (page: Page, file = cover) => {
+  await openOriginal(page, file)
+  await choose(page, 'Playground')
+}
+const violations = async (page: Page) => {
+  const { violations } = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze()
+  return violations.map((item) => `${item.id}: ${item.nodes.map((node) => node.target.join(' ')).join(', ')}`)
+}
+
+test('configurations are compared with each other and with the original', async ({ page }) => {
+  await openPlayground(page)
+  await page.getByLabel('Size in bytes').fill('30000')
+  await page.getByRole('button', { name: 'Single bit planes' }).click()
+  await expect(page.getByRole('button', { name: /^Edit [A-L] / })).toHaveCount(9)
+  await run(page).click()
+  await finished(page)
+  await expect(table(page).getByRole('row')).toHaveCount(11)
+  await expect(table(page).getByText('Verified')).toHaveCount(9)
+  await expect(row(page, 'Original image')).toContainText('–')
+  await expect(row(page, 'RGB, 1 bit, sequential')).toContainText('Anomaly')
+  await expect(page.getByText(/they miss data in other planes \(C, D, E, F, G, H, I\)/)).toBeVisible()
+
+  // The first finished row is selected, and choosing another one shows its details.
+  await expect(evidence(page).getByRole('heading', { name: 'A: RGB, 1 bit, sequential' })).toBeVisible()
+  await row(page, 'plane 3').click()
+  await expect(evidence(page).getByRole('heading', { name: 'E: RGB, plane 3, scattered' })).toBeVisible()
+  await expect(evidence(page).getByText('Every byte, digest valid')).toBeVisible()
+  await expect(evidence(page).getByText('experimental measurement')).toBeVisible()
+
+  // The figures stay when the user looks at something else and comes back.
+  await choose(page, 'Hide')
+  await expect(table(page)).toBeHidden()
+  await choose(page, 'Playground')
+  await expect(table(page).getByText('Verified')).toHaveCount(9)
+  // Experiments leave the open images and the history alone.
+  await expect(page.getByText('Open an image to examine')).toBeVisible()
+})
+
+test('the same seed repeats a run and a changed list is pointed out', async ({ page }) => {
+  await openPlayground(page)
+  const hashes: string[][] = [[], []]
+  let pass = 0
+  page.on('response', async (response) => {
+    if (response.url().endsWith('/trials')) hashes[pass]!.push((await response.json()).pixels_sha256)
+  })
+  await page.getByLabel('Seed', { exact: true }).fill('00FF10203040506F')
+  await run(page).click()
+  await finished(page)
+  await expect.poll(() => hashes[0]!.length).toBe(2)
+  pass = 1
+  await run(page).click()
+  await expect.poll(() => hashes[1]!.length).toBe(2)
+  await finished(page)
+  expect(hashes[1]).toEqual(hashes[0])
+  await expect(page.getByText('The settings have changed since this run.')).toBeHidden()
+  await page.getByRole('button', { name: 'New seed' }).click()
+  await expect(page.getByText('The settings have changed since this run.')).toBeVisible()
+})
+
+test('a message is tried exactly as typed', async ({ page }) => {
+  await openPlayground(page)
+  await choose(page, 'Message')
+  await expect(page.getByText('Enter a message to hide.')).toBeVisible()
+  await expect(run(page)).toBeDisabled()
+  await page.getByLabel('Message to hide').fill('Line one\nLine two')
+  await run(page).click()
+  await finished(page)
+  await expect(evidence(page).getByText('17 bytes')).toBeVisible()
+  await expect(table(page).getByText('Verified')).toHaveCount(2)
+})
+
+test('a payload that is too large for one configuration skips only that one', async ({ page }) => {
+  await openPlayground(page)
+  await page.getByLabel('Size in bytes').fill('30000')
+  await page.getByRole('button', { name: 'Channels', exact: true }).click()
+  await expect(page.getByRole('button', { name: 'Edit C R, 1 bit, scattered' })).toContainText('Too large')
+  await run(page).click()
+  await finished(page)
+  await expect(table(page).getByText('Too large, skipped')).toHaveCount(3)
+  await expect(table(page).getByText('Verified')).toHaveCount(2)
+  await page.getByLabel('Size in bytes').fill('9000000')
+  await expect(page.getByText('The payload is too large for every configuration.')).toBeVisible()
+  await expect(run(page)).toBeDisabled()
+})
+
+test('a run can be stopped and started again', async ({ page }) => {
+  await openPlayground(page)
+  let calls = 0
+  let hold = true
+  await page.route('**/trials', async (route) => {
+    calls += 1
+    if (hold && calls === 2) return // Never answered, like a very slow trial.
+    await route.continue()
+  })
+  await page.getByRole('button', { name: 'Bit depth' }).click()
+  await run(page).click()
+  await expect(page.getByText('1 of 5 finished')).toBeVisible()
+  await expect(table(page).getByText('Running')).toBeVisible()
+  await expect(table(page).getByText('Waiting')).toHaveCount(3)
+  await page.getByRole('button', { name: 'Stop' }).click()
+  await expect(table(page).getByText('Stopped')).toHaveCount(4)
+  await expect(table(page).getByText('Verified')).toHaveCount(1)
+  await expect(page.getByRole('alert')).toBeHidden()
+  hold = false
+  await run(page).click()
+  await finished(page)
+  await expect(table(page).getByText('Verified')).toHaveCount(5)
+})
+
+test('a failure during a run is explained and keeps finished rows', async ({ page }) => {
+  await openPlayground(page)
+  let calls = 0
+  await page.route('**/trials', (route) => (++calls === 2 ? route.abort() : route.continue()))
+  await run(page).click()
+  await expect(page.getByRole('alert')).toContainText('not responding')
+  await expect(table(page).getByText('Verified')).toHaveCount(1)
+  await expect(table(page).getByText('Stopped')).toHaveCount(1)
+})
+
+test('configurations are edited with the keyboard alone', async ({ page }) => {
+  await openPlayground(page)
+  await page.getByRole('button', { name: 'Add configuration' }).focus()
+  await page.keyboard.press('Enter')
+  await expect(page.getByText('C is the same as B. Change or remove one.')).toBeVisible()
+  const settings = page.getByRole('group', { name: 'Settings of C' })
+  await settings.getByRole('checkbox', { name: 'Plane 5' }).focus()
+  await page.keyboard.press('Space')
+  await settings.getByRole('checkbox', { name: 'Plane 0' }).focus()
+  await page.keyboard.press('Space')
+  await settings.getByRole('checkbox', { name: 'Red' }).focus()
+  await page.keyboard.press('Space')
+  await expect(page.getByRole('button', { name: 'Edit C GB, plane 5, scattered' })).toBeVisible()
+  // The last plane stays, because a configuration needs one.
+  await settings.getByRole('checkbox', { name: 'Plane 5' }).focus()
+  await page.keyboard.press('Space')
+  await expect(settings.getByRole('checkbox', { name: 'Plane 5' })).toBeChecked()
+  await page.getByLabel('Seed', { exact: true }).focus()
+  await page.keyboard.press('Enter')
+  await finished(page)
+  await table(page).getByRole('button', { name: /GB, plane 5/ }).focus()
+  await page.keyboard.press('Enter')
+  await expect(evidence(page).getByRole('heading', { name: 'C: GB, plane 5, scattered' })).toBeVisible()
+  await expect(table(page).getByRole('button', { name: /GB, plane 5/ })).toHaveAttribute('aria-pressed', 'true')
+})
+
+test('the list has a limit and sets add no duplicates', async ({ page }) => {
+  await openPlayground(page)
+  await page.getByRole('button', { name: 'Placement', exact: true }).click()
+  await expect(page.getByText('All of these are in the list already.')).toBeVisible()
+  await page.getByRole('button', { name: 'Single bit planes' }).click()
+  await page.getByRole('button', { name: 'Bit depth' }).click()
+  await page.getByRole('button', { name: 'Remove A' }).click()
+  await page.getByRole('button', { name: 'Channels', exact: true }).click()
+  await expect(page.getByText('Added 1 of 3. The list holds up to 12.')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Add configuration' })).toBeDisabled()
+})
+
+test('results disappear with their image', async ({ page }) => {
+  await openPlayground(page)
+  await run(page).click()
+  await finished(page)
+  await expect(table(page)).toBeVisible()
+  await openOriginal(page, { ...cover, name: 'other.png', buffer: samplePng(200, 150) })
+  await expect(table(page)).toBeHidden()
+  await expect(run(page)).toBeEnabled()
+})
+
+test('the playground meets the automated accessibility rules', async ({ page }) => {
+  await openPlayground(page)
+  await page.getByRole('button', { name: /^Edit A / }).click()
+  await page.getByRole('button', { name: 'Channels', exact: true }).click()
+  expect(await violations(page)).toEqual([])
+  await page.getByLabel('Size in bytes').fill('30000')
+  await run(page).click()
+  await finished(page)
+  await expect(table(page).getByText('Verified').first()).toBeVisible()
+  expect(await violations(page)).toEqual([])
+})
+
+for (const [width, height] of [[1280, 720], [1024, 600], [390, 780]] as const) {
+  test(`the playground fits a ${width} × ${height} window`, async ({ page }) => {
+    await page.setViewportSize({ width, height })
+    await page.getByLabel('Original image', { exact: true }).setInputFiles(cover)
+    await choose(page, 'Playground')
+    await run(page).click()
+    await expect(table(page).getByText('Verified')).toHaveCount(2)
+    const inside = await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth && document.documentElement.scrollHeight <= innerHeight)
+    expect(inside).toBe(true)
+    await table(page).getByRole('button', { name: /scattered/ }).click()
+    await expect(evidence(page).getByText('Every byte, digest valid')).toBeVisible()
+    const stage = await page.getByRole('region', { name: 'Results' }).boundingBox()
+    expect(stage!.y).toBeGreaterThan(height * 0.35)
+  })
+}

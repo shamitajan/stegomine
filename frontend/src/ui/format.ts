@@ -23,6 +23,6 @@ export function describeSettings({ channels, bits, planes, placement }: Settings
   const lowest = planes[0] === bits - 1
   const where = lowest
     ? `${bits} ${bits === 1 ? 'bit' : 'bits'}`
-    : `${bits === 1 ? 'bit plane' : 'bit planes'} ${planes.join(', ')}`
+    : `${bits === 1 ? 'plane' : 'planes'} ${planes.join(', ')}`
   return `${channels}, ${where}, ${placement}`
 }

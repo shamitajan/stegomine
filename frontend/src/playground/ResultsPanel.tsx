@@ -1,0 +1,166 @@
+import { ChevronDown, ChevronUp, LoaderCircle } from 'lucide-react'
+import { useState } from 'react'
+import type { Finding } from '../api/client'
+import { describeSettings, percent } from '../ui/format'
+import { letter } from './configurations'
+import { outcome, TESTS } from './findings'
+import type { Row, Run } from './useExperiment'
+
+const STATUS = { waiting: 'Waiting', running: 'Running', stopped: 'Stopped' }
+
+export function ResultsPanel({
+  run,
+  changed,
+  onSelect,
+}: {
+  run: Run
+  changed: boolean
+  onSelect: (index: number) => void
+}) {
+  const [open, setOpen] = useState(true)
+  const Toggle = open ? ChevronDown : ChevronUp
+  return (
+    <section aria-label="Results" className="shrink-0 border-t border-line bg-panel">
+      <div className="flex items-center gap-3 px-3 py-2">
+        <h2 className="text-[13px] font-semibold">Results</h2>
+        {changed && !run.running && (
+          <p className="min-w-0 truncate text-xs text-muted">The settings have changed since this run.</p>
+        )}
+        <button
+          type="button"
+          aria-expanded={open}
+          aria-label={open ? 'Collapse results' : 'Expand results'}
+          onClick={() => setOpen(!open)}
+          className="ml-auto rounded p-1.5 text-muted hover:bg-raised hover:text-ink"
+        >
+          <Toggle aria-hidden className="size-4" />
+        </button>
+      </div>
+      {open && (
+        <div className="h-72 overflow-auto pb-2 [@media(max-height:800px)]:h-56 [@media(max-height:650px)]:h-40">
+          <ResultsTable run={run} onSelect={onSelect} />
+          <Notes run={run} />
+        </div>
+      )}
+    </section>
+  )
+}
+
+const head = 'sticky top-0 bg-panel py-1.5 font-normal'
+
+function ResultsTable({ run, onSelect }: { run: Run; onSelect: (index: number) => void }) {
+  return (
+    <table aria-label="Results by configuration" className="w-full text-right whitespace-nowrap tabular-nums">
+      <thead className="text-muted">
+        <tr>
+          <th scope="col" className={`${head} pl-3 text-left`}>Configuration</th>
+          {['Used', 'PSNR', 'SSIM', ...TESTS.map((test) => test.name), 'Recovered'].map((name) => (
+            <th key={name} scope="col" className={`${head} pl-4 last:pr-3`}>{name}</th>
+          ))}
+        </tr>
+      </thead>
+      <tbody>
+        <tr className="border-t border-line">
+          <th scope="row" className="py-1.5 pl-3 text-left font-normal text-muted">Original image</th>
+          <Dash />
+          <Dash />
+          <Dash />
+          {TESTS.map(({ id }) =>
+            run.experiment ? <Outcome key={id} findings={run.experiment.findings} id={id} /> : <Dash key={id} />,
+          )}
+          <Dash />
+        </tr>
+        {run.rows.map((row, index) => (
+          <ResultRow key={row.configuration.id} row={row} index={index} selected={run.selected === index} onSelect={onSelect} />
+        ))}
+      </tbody>
+    </table>
+  )
+}
+
+const Dash = () => <td className="pl-4 text-muted last:pr-3">–</td>
+
+function Outcome({ findings, id }: { findings: Finding[]; id: string }) {
+  const { level, text } = outcome(findings, id)
+  return <td className={`pl-4 ${level === 'anomaly' ? 'text-ore' : level === 'no_result' ? 'text-muted' : ''}`}>{text}</td>
+}
+
+function ResultRow({
+  row,
+  index,
+  selected,
+  onSelect,
+}: {
+  row: Row
+  index: number
+  selected: boolean
+  onSelect: (index: number) => void
+}) {
+  const done = row.status === 'done'
+  const title = (
+    <>
+      <span className="mr-2 font-semibold text-ore">{letter(index)}</span>
+      {describeSettings(row.configuration)}
+    </>
+  )
+  return (
+    <tr
+      className={`border-t border-line ${done ? 'cursor-pointer hover:bg-raised' : ''} ${selected ? 'bg-raised shadow-[inset_2px_0_var(--color-ore)]' : ''}`}
+      onClick={done ? () => onSelect(index) : undefined}
+    >
+      <th scope="row" className="pl-3 text-left font-normal">
+        {done ? (
+          // The click also reaches the row, which selects it.
+          <button type="button" aria-pressed={selected} className="w-full py-1.5 text-left -outline-offset-2!">
+            {title}
+          </button>
+        ) : (
+          <span className="block py-1.5">{title}</span>
+        )}
+      </th>
+      {done ? (
+        <>
+          <td className="pl-4">{percent(row.trial.payload_bytes, row.trial.capacity_bytes)}</td>
+          <td className="pl-4">{row.trial.quality.psnr?.toFixed(2) ?? 'No change'}</td>
+          <td className="pl-4">{row.trial.quality.ssim?.toFixed(4) ?? '–'}</td>
+          {TESTS.map(({ id }) => <Outcome key={id} findings={row.trial.findings} id={id} />)}
+          <td className={`pr-3 pl-4 ${row.trial.recovered ? 'text-good' : 'text-bad'}`}>
+            {row.trial.recovered ? 'Verified' : 'Failed'}
+          </td>
+        </>
+      ) : (
+        <td colSpan={6} className="pr-3 pl-4 text-muted">
+          <span className="inline-flex items-center gap-1.5">
+            {row.status === 'running' && <LoaderCircle aria-hidden className="size-3.5 animate-spin" />}
+            {row.status === 'skipped' ? `${row.message}, skipped` : STATUS[row.status]}
+          </span>
+        </td>
+      )}
+    </tr>
+  )
+}
+
+function Notes({ run }: { run: Run }) {
+  const unseen = run.rows.flatMap((row, index) =>
+    row.status === 'done' && !row.configuration.planes.includes(0) ? [letter(index)] : [],
+  )
+  const before = TESTS.filter(({ id }) => run.experiment && ['anomaly', 'mixed'].includes(outcome(run.experiment.findings, id).level))
+  if (!run.experiment) return null
+  return (
+    <div className="space-y-1 px-3 pt-2 text-xs text-muted">
+      <p>
+        PSNR is in dB. The two tests are indicators, not proof. “Ordinary” does not mean that hidden data cannot be
+        found.
+      </p>
+      {unseen.length > 0 && (
+        <p>Both tests read only the lowest bit, so they miss data in other planes ({unseen.join(', ')}).</p>
+      )}
+      {before.length > 0 && (
+        <p>
+          The original already gives an unusual result for {before.map(({ name }) => name.toLowerCase()).join(' and ')},
+          so the same result in a row says little about the hidden data.
+        </p>
+      )}
+    </div>
+  )
+}

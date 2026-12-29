@@ -18,7 +18,7 @@ export const EMPTY_DRAFT: HideDraft = {
 
 const encoder = new TextEncoder()
 
-export const payloadBytes = (draft: HideDraft) =>
+export const payloadBytes = (draft: { kind: string; text: string; file: File | null }) =>
   draft.kind === 'text' ? encoder.encode(draft.text).length : (draft.file?.size ?? 0)
 
 /** Exact capacity from the engine for the current image and settings. */

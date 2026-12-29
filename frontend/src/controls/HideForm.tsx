@@ -1,9 +1,10 @@
-import { FileUp } from 'lucide-react'
 import type { Capacity } from '../api/client'
-import { Button, Field, inputClass, Problem, Section, Segmented } from '../ui/controls'
-import { bytes, CHANNEL_NAMES, count } from '../ui/format'
+import { Button, Field, Problem, Section, Segmented } from '../ui/controls'
+import { bytes, count } from '../ui/format'
 import type { Case } from '../workspace/useCase'
+import { ChannelPicker } from './ChannelPicker'
 import { PasswordInput } from './PasswordInput'
+import { PayloadContent } from './PayloadContent'
 import { payloadBytes, type HideDraft } from './useCapacity'
 
 interface Props {
@@ -34,11 +35,6 @@ export function HideForm(props: Props) {
   const { state, draft, onChange, onHidden } = props
   const reason = blocker(props)
 
-  const toggleChannel = (name: string) => {
-    const next = [...'RGB'].filter((c) => (c === name ? !draft.channels.includes(c) : draft.channels.includes(c)))
-    if (next.length) onChange({ channels: next.join('') })
-  }
-
   const submit = async () => {
     const payload =
       draft.kind === 'text'
@@ -65,60 +61,13 @@ export function HideForm(props: Props) {
           ]}
           onChange={(kind) => onChange({ kind })}
         />
-        {draft.kind === 'text' ? (
-          <textarea
-            aria-label="Message to hide"
-            rows={5}
-            value={draft.text}
-            onChange={(event) => onChange({ text: event.target.value })}
-            placeholder="Message to hide"
-            className={`${inputClass} block resize-y`}
-          />
-        ) : (
-          <label className="flex cursor-pointer items-center gap-3 rounded border border-line-strong/60 bg-ground p-3 hover:bg-raised has-focus-visible:outline-2 has-focus-visible:outline-ore">
-            <FileUp aria-hidden className="size-5 shrink-0 text-muted" />
-            <span className="min-w-0">
-              <span className="block truncate">{draft.file?.name ?? 'Choose any file'}</span>
-              <span className="block text-xs text-muted">
-                {draft.file
-                  ? bytes(draft.file.size)
-                  : state.limits && `Up to ${bytes(state.limits.max_payload_bytes)}`}
-              </span>
-            </span>
-            <input
-              type="file"
-              aria-label="File to hide"
-              className="sr-only"
-              onChange={(event) => {
-                const file = event.target.files?.[0]
-                if (file) onChange({ file })
-              }}
-            />
-          </label>
-        )}
+        <PayloadContent kind={draft.kind} text={draft.text} file={draft.file} limits={state.limits} onChange={onChange} />
       </Section>
 
       <Section title="Steganography">
         <p className="text-xs text-muted">Conceals that a payload exists. It does not make it unreadable.</p>
         <Field label="Color channels">
-          <div className="grid grid-cols-3 gap-1.5">
-            {[...'RGB'].map((name) => (
-              <label
-                key={name}
-                className={`flex cursor-pointer items-center gap-2 rounded border px-2 py-1.5 has-focus-visible:outline-2 has-focus-visible:outline-ore ${
-                  draft.channels.includes(name) ? 'border-line-strong bg-raised' : 'border-line text-muted'
-                }`}
-              >
-                <input
-                  type="checkbox"
-                  className="accent-ore"
-                  checked={draft.channels.includes(name)}
-                  onChange={() => toggleChannel(name)}
-                />
-                {CHANNEL_NAMES[name]}
-              </label>
-            ))}
-          </div>
+          <ChannelPicker value={draft.channels} onChange={(channels) => onChange({ channels })} />
         </Field>
         <Field label="Bits per channel" hint="More bits hold more data and change the image more.">
           <Segmented

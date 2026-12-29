@@ -1,0 +1,84 @@
+import type { ReactNode } from 'react'
+import type { Experiment } from '../api/client'
+import { ComparisonFacts } from '../evidence/ComparisonFacts'
+import { Facts, Section } from '../ui/controls'
+import { CHANNEL_NAMES, count, describeSettings } from '../ui/format'
+import { letter } from './configurations'
+import { outcome, planeEstimate, TESTS } from './findings'
+import type { DoneRow } from './useExperiment'
+
+const time = (value: number) => (value < 1000 ? `${value.toFixed(1)} ms` : `${(value / 1000).toFixed(2)} s`)
+
+/** Everything measured for the selected row, beside the same figures of the original. */
+export function TrialEvidence({ baseline, row }: { baseline: Experiment; row: DoneRow }) {
+  const { trial, index } = row
+  const planes = [...new Set([...trial.settings.planes, 0])]
+  return (
+    <>
+      <Section title={`${letter(index)}: ${describeSettings(trial.settings)}`}>
+        <Facts
+          rows={[
+            ['Payload', `${count(trial.payload_bytes)} bytes`],
+            ['Capacity', `${count(trial.capacity_bytes)} bytes`],
+            ['Recovered', trial.recovered
+              ? <span className="text-good">Every byte, digest valid</span>
+              : <span className="text-bad">The payload did not come back intact</span>],
+            ...(trial.seed ? [['Seed', <code className="font-mono text-xs">{trial.seed}</code>] as [string, ReactNode]] : []),
+          ]}
+        />
+      </Section>
+
+      <Section title="Before and after">
+        <p className="text-xs text-muted">{baseline.notice}</p>
+        <Facts
+          rows={TESTS.map(({ id, name }) => [
+            name,
+            `${outcome(baseline.findings, id).text} → ${outcome(trial.findings, id).text}`,
+          ])}
+        />
+        <table className="w-full text-right tabular-nums">
+          <caption className="pb-1 text-left text-muted">Estimated share of replaced values</caption>
+          <thead className="text-muted">
+            <tr>
+              <th scope="col" className="text-left font-normal">Plane</th>
+              <td />
+              {trial.channels.map(({ channel }) => (
+                <th key={channel} scope="col" className="pl-2 font-normal">{CHANNEL_NAMES[channel]}</th>
+              ))}
+            </tr>
+          </thead>
+          {planes.map((plane) => (
+            <tbody key={plane} className="border-t border-line">
+              {([['Before', baseline.channels], ['After', trial.channels]] as const).map(([label, channels]) => (
+                <tr key={label}>
+                  {label === 'Before' && (
+                    <th scope="rowgroup" rowSpan={2} className="py-1 text-left align-top font-normal">
+                      {plane === 0 ? '0 (lowest)' : plane}
+                    </th>
+                  )}
+                  <th scope="row" className="py-0.5 text-left font-normal text-muted">{label}</th>
+                  {channels.map((item) => (
+                    <td key={item.channel} className="pl-2">{planeEstimate(item, plane)}</td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          ))}
+        </table>
+        <p className="text-xs text-muted">
+          Unchanged images can also give a few percent or more.
+          {planes.length > 1 && ' For planes above 0 this is an experimental measurement without an alarm level.'}
+        </p>
+      </Section>
+
+      <Section title="Image quality">
+        <ComparisonFacts comparison={trial.quality} />
+      </Section>
+
+      <Section title="Time on this computer">
+        <Facts rows={[['Embed', time(trial.embed_ms)], ['Extract', time(trial.extract_ms)]]} />
+        <p className="text-xs text-muted">One run. Other programs and the first use can change these times.</p>
+      </Section>
+    </>
+  )
+}

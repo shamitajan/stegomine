@@ -7,6 +7,10 @@ import { ImageSlot } from './controls/ImageSlot'
 import { EMPTY_DRAFT, payloadBytes, useCapacity, type HideDraft } from './controls/useCapacity'
 import { EvidencePanel } from './evidence/EvidencePanel'
 import { Problem, Section, Segmented } from './ui/controls'
+import { PlaygroundForm } from './playground/PlaygroundForm'
+import { ResultsPanel } from './playground/ResultsPanel'
+import { TrialEvidence } from './playground/TrialEvidence'
+import { useExperiment } from './playground/useExperiment'
 import { NO_LENS, type Lens } from './viewer/lens'
 import { Viewer, type View } from './viewer/Viewer'
 import { HistoryDialog } from './workspace/HistoryDialog'
@@ -25,6 +29,9 @@ export function App() {
   const [drawer, setDrawer] = useState<'controls' | 'evidence' | null>('controls')
   const [history, setHistory] = useState(false)
   const capacity = useCapacity(state.images.original?.image.id, draft)
+
+  const experiment = useExperiment(state)
+  const trial = operation === 'playground' ? experiment.selected : null
 
   const comparison = useComparison(state.images, operation === 'analyze' || view === 'difference')
   const analyzed = operation === 'analyze' ? (state.images[state.active] ?? state.images.original ?? state.images.suspect) : null
@@ -53,7 +60,7 @@ export function App() {
   }, [])
 
   const drawerClass = (name: 'controls' | 'evidence') =>
-    `scroll-pb-28 overflow-y-auto bg-panel max-lg:absolute max-lg:inset-y-0 max-lg:z-10 max-lg:w-[min(320px,88vw)] max-lg:shadow-2xl ${
+    `scroll-pb-28 overflow-y-auto bg-panel lg:relative max-lg:absolute max-lg:inset-y-0 max-lg:z-10 max-lg:w-[min(320px,88vw)] max-lg:shadow-2xl ${
       drawer === name ? '' : 'max-lg:hidden'
     }`
 
@@ -108,6 +115,7 @@ export function App() {
                 { value: 'hide', label: 'Hide' },
                 { value: 'extract', label: 'Extract' },
                 { value: 'analyze', label: 'Analyze' },
+                { value: 'playground', label: 'Playground' },
               ]}
               onChange={setOperation}
             />
@@ -127,6 +135,9 @@ export function App() {
           )}
           {operation === 'extract' && <ExtractForm key={suspectId ?? 'none'} state={state} onRecovered={() => setDrawer('evidence')} />}
           {operation === 'analyze' && <AnalyzeForm state={state} onAnalyzed={() => setDrawer('evidence')} />}
+          {operation === 'playground' && (
+            <PlaygroundForm state={state} experiment={experiment} onStarted={() => setDrawer(null)} />
+          )}
         </aside>
 
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">
@@ -143,10 +154,21 @@ export function App() {
               />
             </Suspense>
           )}
+          {operation === 'playground' && experiment.run && (
+            <ResultsPanel run={experiment.run} changed={experiment.changed} onSelect={(index) => {
+              experiment.select(index)
+              setDrawer('evidence')
+            }} />
+          )}
         </div>
 
-        <aside aria-label="Evidence" className={`${drawerClass('evidence')} border-l border-line max-lg:right-0 lg:w-80 lg:shrink-0`}>
-          <EvidencePanel state={state} operation={operation} capacity={capacity} payloadSize={payloadBytes(draft)} comparison={comparison} />
+        {/* Experiment figures hold nothing to focus, so the panel itself takes the focus for scrolling. */}
+        <aside aria-label="Evidence" tabIndex={trial ? 0 : undefined} className={`${drawerClass('evidence')} border-l border-line max-lg:right-0 lg:w-80 lg:shrink-0`}>
+          {trial ? (
+            <TrialEvidence baseline={experiment.run!.experiment!} row={trial} />
+          ) : (
+            <EvidencePanel state={state} operation={operation} capacity={capacity} payloadSize={payloadBytes(draft)} comparison={comparison} />
+          )}
         </aside>
       </main>
 
@@ -156,7 +178,7 @@ export function App() {
           onClose={() => setHistory(false)}
           onOpened={(slot) => {
             setView(slot)
-            if (operation !== 'analyze') setOperation(slot === 'original' ? 'hide' : 'extract')
+            if (operation === 'hide' || operation === 'extract') setOperation(slot === 'original' ? 'hide' : 'extract')
           }}
         />
       )}

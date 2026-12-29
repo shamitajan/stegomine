@@ -49,6 +49,8 @@ export interface ImageInfo {
     payload_bytes: number
     capacity_bytes: number
     quality: Quality
+    /** Identifies the image content, whatever file it is stored in. */
+    pixels_sha256: string
   } | null
 }
 
@@ -137,12 +139,43 @@ export interface Capacity {
   limit_bytes: number
 }
 
+export type TestPayload = { kind: 'test_data'; bytes: number; seed: string }
+export type ContentPayload = { kind: 'text'; text: string } | { kind: 'file'; file: File }
+
+export interface Trial {
+  number: number
+  settings: Settings
+  seed: string | null
+  payload_bytes: number
+  capacity_bytes: number
+  quality: Quality
+  channels: ChannelStatistics[]
+  findings: Finding[]
+  recovered: boolean
+  embed_ms: number
+  extract_ms: number
+  pixels_sha256: string
+}
+
+export interface Experiment {
+  id: string
+  image_id: string
+  filename: string
+  payload: { kind: 'text' | 'file' | 'test_data'; size_bytes: number; seed: string | null }
+  notice: string
+  /** Measurements of the unchanged image. */
+  channels: ChannelStatistics[]
+  findings: Finding[]
+  trials: Trial[]
+}
+
 export interface Limits {
   version: string
   max_image_bytes: number
   max_image_pixels: number
   max_payload_bytes: number
   max_text_bytes: number
+  max_trials: number
   min_password_chars: number
   image_ttl_seconds: number
 }
@@ -190,9 +223,13 @@ const json = (body: unknown, signal?: AbortSignal): RequestInit => ({
 const postJson = <T>(path: string, body: unknown, signal?: AbortSignal) => request<T>(path, json(body, signal))
 
 export interface HideRequest extends Omit<Settings, 'planes'> {
-  payload: { kind: 'text'; text: string } | { kind: 'file'; file: File }
+  payload: ContentPayload
   password: string | null
 }
+
+// As a form field, a message would have its line breaks rewritten by the browser.
+const contentOf = (payload: ContentPayload) =>
+  payload.kind === 'text' ? new Blob([payload.text], { type: 'text/plain' }) : payload.file
 
 export const api = {
   health: () => request<Limits>('/health'),
@@ -221,9 +258,7 @@ export const api = {
     form.append('placement', options.placement)
     form.append('encrypt', String(options.password !== null))
     if (options.password !== null) form.append('password', options.password)
-    // As a form field, a message would have its line breaks rewritten by the browser.
-    if (options.payload.kind === 'text') form.append('file', new Blob([options.payload.text], { type: 'text/plain' }))
-    else form.append('file', options.payload.file)
+    form.append('file', contentOf(options.payload))
     return request<ImageInfo>(`/images/${id}/embed`, { method: 'POST', body: form })
   },
 
@@ -236,6 +271,30 @@ export const api = {
 
   compare: (originalId: string, suspectId: string, signal: AbortSignal) =>
     postJson<Quality>('/compare', { original_id: originalId, suspect_id: suspectId }, signal),
+
+  startExperiment(imageId: string, payload: ContentPayload | TestPayload, signal: AbortSignal) {
+    const form = new FormData()
+    form.append('image_id', imageId)
+    form.append('payload_type', payload.kind)
+    if (payload.kind === 'test_data') {
+      form.append('payload_bytes', String(payload.bytes))
+      form.append('payload_seed', payload.seed)
+    } else form.append('file', contentOf(payload))
+    return request<Experiment>('/experiments', { method: 'POST', body: form, signal })
+  },
+
+  runTrial(id: string, settings: Settings, seed: string, payload: ContentPayload | TestPayload, signal: AbortSignal) {
+    const form = new FormData()
+    form.append('channels', settings.channels)
+    for (const plane of settings.planes) form.append('planes', String(plane))
+    form.append('placement', settings.placement)
+    if (settings.placement === 'scattered') form.append('seed', seed)
+    // The service does not keep the content between trials.
+    if (payload.kind !== 'test_data') form.append('file', contentOf(payload))
+    return request<Trial>(`/experiments/${id}/trials`, { method: 'POST', body: form, signal })
+  },
+
+  removeExperiment: (id: string) => request<void>(`/experiments/${id}`, { method: 'DELETE' }),
 
   pixels: (id: string, left: number, top: number, size: number) =>
     request<PixelBlock>(`/images/${id}/pixels?left=${left}&top=${top}&size=${size}`),

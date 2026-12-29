@@ -164,7 +164,7 @@ test('keyboard focus is never hidden behind the action bar', async ({ page }) =>
 })
 
 test('a payload in chosen bit planes is described and recovered', async ({ page, request }) => {
-  // The interface does not offer single bit planes yet, so the service makes the image.
+  // Hiding offers only the lowest planes, so the service makes the image.
   const image = await (await request.post('/api/v1/images', { multipart: { file: cover } })).json()
   const hidden = await request.post(`/api/v1/images/${image.id}/embed`, {
     multipart: { payload_type: 'text', text: 'In plane three', planes: '3', placement: 'scattered' },
@@ -173,7 +173,7 @@ test('a payload in chosen bit planes is described and recovered', async ({ page,
   await page
     .getByLabel('Stego or suspected image', { exact: true })
     .setInputFiles({ ...cover, name: 'planes.png', buffer: await file.body() })
-  await expect(evidence(page).getByText('RGB, bit plane 3, scattered')).toBeVisible()
+  await expect(evidence(page).getByText('RGB, plane 3, scattered')).toBeVisible()
   await choose(page, 'Extract')
   await page.getByRole('button', { name: 'Recover payload' }).click()
   await expect(page.getByTestId('recovered-text')).toHaveText('In plane three')
