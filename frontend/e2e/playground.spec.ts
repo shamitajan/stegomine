@@ -233,13 +233,14 @@ test('a result opens as the stego image that was measured', async ({ page, reque
   await page.getByRole('checkbox', { name: 'Plane 2' }).check()
   await page.getByRole('checkbox', { name: 'Plane 0' }).uncheck()
   await page.getByRole('button', { name: 'Placement', exact: true }).click()
-  const before = (await (await request.get('/api/v1/images')).json()).length
   await run(page).click()
   await finished(page)
   await evidence(page).getByRole('button', { name: 'Open as stego image' }).click()
   await expect(page.getByRole('status').filter({ hasText: 'Result A is open as valley-stego.png.' })).toBeVisible()
   await expect(evidence(page).getByText('STEGOMINE 1.0.0 finds nothing in this image.')).toBeVisible()
-  await expect(evidence(page).getByRole('link', { name: 'Download stego image' })).toBeVisible()
+  const link = evidence(page).getByRole('link', { name: 'Download stego image' })
+  const first = (await link.getAttribute('href'))!
+  expect((await request.get(first)).status()).toBe(200)
   await expect(page.getByRole('radio', { name: 'Slider' })).toBeChecked()
 
   // Opening another result replaces the first one instead of filling the memory.
@@ -247,7 +248,8 @@ test('a result opens as the stego image that was measured', async ({ page, reque
   await expect(evidence(page).getByText('The viewer now shows A.')).toBeVisible()
   await evidence(page).getByRole('button', { name: 'Open as stego image' }).click()
   await expect(evidence(page).getByText('This result is open in the viewer.')).toBeVisible()
-  await expect.poll(async () => (await (await request.get('/api/v1/images')).json()).length).toBe(before + 1)
+  await expect.poll(async () => (await request.get(first)).status()).toBe(404)
+  expect((await request.get((await link.getAttribute('href'))!)).status()).toBe(200)
 
   await choose(page, 'Extract')
   await page.getByRole('button', { name: 'Recover payload' }).click()

@@ -1,5 +1,5 @@
 import { ChevronDown, ChevronUp, CircleCheck, LoaderCircle } from 'lucide-react'
-import { lazy, Suspense, useState } from 'react'
+import { lazy, Suspense, useRef, useState } from 'react'
 import type { Finding, ReportFormat } from '../api/client'
 import { Button, Segmented } from '../ui/controls'
 import { describeSettings, percent } from '../ui/format'
@@ -27,6 +27,7 @@ export function ResultsPanel({
   onSelect: (index: number) => void
   onSave: (format: ReportFormat, fingerprints: boolean) => void
 }) {
+  const body = useRef<HTMLDivElement>(null)
   const [exporting, setExporting] = useState(false)
   const finished = run.experiment !== null && run.rows.some((row) => row.status === 'done')
   const [tab, setTab] = useState<Tab>('table')
@@ -55,7 +56,11 @@ export function ResultsPanel({
             }}
           />
         </div>
-        <Button aria-expanded={exporting} disabled={!finished || run.running} onClick={() => setExporting(!exporting)}>
+        <Button aria-expanded={exporting} disabled={!finished || run.running} onClick={() => {
+            setExporting(!exporting)
+            setOpen(true)
+            body.current?.scrollTo({ top: 0 })
+          }}>
           Export
         </Button>
         <button
@@ -68,10 +73,10 @@ export function ResultsPanel({
           <Toggle aria-hidden className="size-4" />
         </button>
       </div>
-      {exporting && finished && <ExportPanel run={run} onSave={onSave} />}
-      {run.differences && <Repetition run={run} />}
       {open && (
-        <div className="h-72 overflow-auto pb-2 [@media(max-height:800px)]:h-56 [@media(max-height:650px)]:h-40">
+        <div ref={body} className="h-72 overflow-auto pb-2 [@media(max-height:800px)]:h-56 [@media(max-height:650px)]:h-40">
+          {exporting && finished && <ExportPanel run={run} onSave={onSave} />}
+          {run.differences && <Repetition run={run} />}
           {tab === 'table' && (
             <>
               <ResultsTable run={run} onSelect={onSelect} />
