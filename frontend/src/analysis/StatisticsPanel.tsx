@@ -25,10 +25,10 @@ const STYLES = {
   G: { color: '#3f9e63', dash: '9 4' },
   B: { color: '#5b8def', dash: '2 4' },
 }
-const GRID = { stroke: '#2b3035' }
+export const GRID = { stroke: '#2b3035' }
 const TICK = { fill: '#a3abb2', fontSize: 11 }
-const AXIS = { stroke: '#6c757d', tick: TICK, tickLine: false } as const
-const TOOLTIP = {
+export const AXIS = { stroke: '#6c757d', tick: TICK, tickLine: false } as const
+export const TOOLTIP = {
   contentStyle: { background: '#1e2226', border: '1px solid #6c757d', borderRadius: 4, padding: '6px 10px' },
   itemStyle: { color: '#e9ebec', padding: 0 },
   labelStyle: { color: '#a3abb2' },
@@ -89,12 +89,14 @@ export default function StatisticsPanel({
   )
 }
 
-function Histograms({ channels }: { channels: ChannelStatistics[] }) {
+/** With `before`, the original is drawn as a gray line over the measured image. */
+export function Histograms({ channels, before }: { channels: ChannelStatistics[]; before?: ChannelStatistics[] }) {
   // One scale for all three, so their heights can be compared.
-  const top = Math.max(...channels.flatMap((item) => item.histogram))
+  const top = Math.max(...[...channels, ...(before ?? [])].flatMap((item) => item.histogram))
   return (
     <div className="grid h-full gap-4 sm:grid-cols-3">
-      {channels.map((item) => {
+      {channels.map((item, index) => {
+        const original = before?.[index]!.histogram
         const label = CHANNEL_NAMES[item.channel]!
         return (
           <figure key={item.channel} className="flex min-h-40 min-w-0 flex-col">
@@ -105,14 +107,14 @@ function Histograms({ channels }: { channels: ChannelStatistics[] }) {
             </figcaption>
             <div className="min-h-0 flex-1">
               <ResponsiveContainer>
-                <AreaChart data={item.histogram.map((pixels, value) => ({ value, pixels }))} margin={{ top: 4, right: 4, bottom: 0, left: 0 }}>
+                <AreaChart data={item.histogram.map((pixels, value) => ({ value, pixels, original: original?.[value] }))} margin={{ top: 4, right: 4, bottom: 0, left: 0 }}>
                   <CartesianGrid {...GRID} vertical={false} />
                   <XAxis {...AXIS} dataKey="value" type="number" domain={[0, 255]} ticks={[0, 64, 128, 192, 255]} height={18} />
                   <YAxis {...AXIS} axisLine={false} domain={[0, top]} width={36} tickCount={4} tickFormatter={compact.format} />
                   <Tooltip
                     {...TOOLTIP}
                     labelFormatter={(value) => `${label} value ${value}`}
-                    formatter={(value) => [count(Number(value)), 'Pixels']}
+                    formatter={(value, key) => [count(Number(value)), !before ? 'Pixels' : key === 'original' ? 'Original' : 'With hidden data']}
                   />
                   <Area
                     type="step"
@@ -123,6 +125,9 @@ function Histograms({ channels }: { channels: ChannelStatistics[] }) {
                     strokeWidth={1}
                     isAnimationActive={false}
                   />
+                  {before && (
+                    <Area type="step" dataKey="original" stroke="#e9ebec" fill="none" strokeWidth={1} isAnimationActive={false} />
+                  )}
                 </AreaChart>
               </ResponsiveContainer>
             </div>

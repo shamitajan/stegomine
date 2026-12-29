@@ -4,7 +4,7 @@ import { saveBlob } from '../ui/save'
 
 export type Slot = 'original' | 'suspect'
 export type Operation = 'hide' | 'extract' | 'analyze' | 'playground'
-export type Task = 'upload-original' | 'upload-suspect' | 'hide' | 'extract' | 'analyze' | 'report' | 'experiment'
+export type Task = 'upload-original' | 'upload-suspect' | 'hide' | 'extract' | 'analyze' | 'report' | 'experiment' | 'open-result'
 
 export interface Evidence {
   image: ImageInfo
@@ -79,6 +79,21 @@ export function useCase() {
     [images.original, place, run],
   )
 
+  /** Open the image of a playground result. The hash proves that it is the image that was measured. */
+  const openResult = useCallback(
+    (name: string, expectedHash: string, make: () => Promise<ImageInfo>) =>
+      run('open-result', async () => {
+        const image = await make()
+        if (image.embed?.pixels_sha256 !== expectedHash) {
+          await api.remove(image.id).catch(() => {})
+          throw new ApiError('result_changed', 'The image differs from the measured one. Run the experiment again.')
+        }
+        place('suspect', { image, detection: await api.detect(image.id) })
+        setNotice(`Result ${name} is open as ${image.filename}.`)
+      }),
+    [place, run],
+  )
+
   const extract = useCallback(
     (password: string | null, index: number) => {
       setRecovered(null)
@@ -128,7 +143,7 @@ export function useCase() {
 
   return {
     limits, notice, dismissNotice: useCallback(() => setNotice(null), []), images, active, setActive, recovered, task, problem,
-    upload, open, close: (slot: Slot) => place(slot, null), hide, extract, analyze, report, forget, run,
+    upload, open, close: (slot: Slot) => place(slot, null), hide, extract, analyze, report, forget, run, openResult,
   }
 }
 

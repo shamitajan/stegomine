@@ -1,8 +1,10 @@
 import type { ReactNode } from 'react'
-import type { Experiment } from '../api/client'
+import { Download } from 'lucide-react'
+import { api, type Experiment } from '../api/client'
 import { ComparisonFacts } from '../evidence/ComparisonFacts'
-import { Facts, Section } from '../ui/controls'
+import { Button, Facts, Problem, Section } from '../ui/controls'
 import { CHANNEL_NAMES, count, describeSettings } from '../ui/format'
+import type { Case } from '../workspace/useCase'
 import { letter } from './configurations'
 import { outcome, planeEstimate, TESTS } from './findings'
 import type { DoneRow } from './useExperiment'
@@ -10,7 +12,19 @@ import type { DoneRow } from './useExperiment'
 const time = (value: number) => (value < 1000 ? `${value.toFixed(1)} ms` : `${(value / 1000).toFixed(2)} s`)
 
 /** Everything measured for the selected row, beside the same figures of the original. */
-export function TrialEvidence({ baseline, row }: { baseline: Experiment; row: DoneRow }) {
+export function TrialEvidence({
+  baseline,
+  row,
+  state,
+  opened,
+  onOpen,
+}: {
+  baseline: Experiment
+  row: DoneRow
+  state: Case
+  opened: number | null
+  onOpen: () => void
+}) {
   const { trial, index } = row
   const planes = [...new Set([...trial.settings.planes, 0])]
   return (
@@ -26,6 +40,29 @@ export function TrialEvidence({ baseline, row }: { baseline: Experiment; row: Do
             ...(trial.seed ? [['Seed', <code className="font-mono text-xs">{trial.seed}</code>] as [string, ReactNode]] : []),
           ]}
         />
+        {state.problem?.task === 'open-result' && <Problem>{state.problem.message}</Problem>}
+        {opened === index ? (
+          <a
+            href={api.fileUrl(state.images.suspect!.image.id, true)}
+            download={state.images.suspect!.image.filename}
+            className="flex min-h-8 items-center justify-center gap-2 rounded bg-ore px-3 py-1.5 font-semibold text-ore-ink hover:bg-[#f2b356]"
+          >
+            <Download aria-hidden className="size-4" />
+            Download stego image
+          </a>
+        ) : (
+          <Button className="w-full" busy={state.task === 'open-result'} disabled={state.task !== null} onClick={onOpen}>
+            Open as stego image
+          </Button>
+        )}
+        <p className="text-xs text-muted">
+          {opened === index
+            ? 'This result is open in the viewer. Extract and Analyze work on it too.'
+            : `Makes this image again and opens it in the viewer.${opened === null ? '' : ` The viewer now shows ${letter(opened)}.`}`}
+        </p>
+        {trial.settings.planes[0] !== trial.settings.bits - 1 && (
+          <p className="text-xs text-muted">STEGOMINE 1.0.0 finds nothing in this image. Reading it needs 1.1.0 or later.</p>
+        )}
       </Section>
 
       <Section title="Before and after">

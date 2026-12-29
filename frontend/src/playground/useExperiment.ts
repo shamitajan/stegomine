@@ -2,7 +2,7 @@ import { useCallback, useRef, useState } from 'react'
 import { api, ApiError, type ContentPayload, type Experiment, type TestPayload, type Trial } from '../api/client'
 import { payloadBytes } from '../controls/useCapacity'
 import type { Case } from '../workspace/useCase'
-import { keyOf, newSeed, SETS, type Configuration } from './configurations'
+import { keyOf, letter, newSeed, SETS, type Configuration } from './configurations'
 
 export interface PlaygroundDraft {
   kind: 'test_data' | 'text' | 'file'
@@ -58,6 +58,7 @@ export function useExperiment(state: Case) {
   }))
   const [latest, setLatest] = useState<Run | null>(null)
   const abort = useRef<AbortController | null>(null)
+  const lastOpened = useRef<string | null>(null)
   // Results belong to one image and disappear with it.
   const run = latest?.imageId === imageId ? latest : null
 
@@ -117,11 +118,34 @@ export function useExperiment(state: Case) {
     })
   }
 
+  const suspect = state.images.suspect?.image
+  /** The row whose image is open in the viewer. */
+  const opened = run?.rows.findIndex(
+    (row) => row.status === 'done' && row.trial.pixels_sha256 === suspect?.embed?.pixels_sha256,
+  ) ?? -1
+
+  const open = async (index: number) => {
+    const row = run?.rows[index]
+    if (!run || row?.status !== 'done') return false
+    const { trial } = row
+    const done = await state.openResult(letter(index), trial.pixels_sha256, async () => {
+      const image = await api.rebuild(run.imageId, trial.settings, trial.seed, run.payload)
+      // Results can be made again at any time, so only the latest takes up memory.
+      const previous = lastOpened.current
+      lastOpened.current = image.id
+      if (previous && previous !== imageId) api.remove(previous).catch(() => {})
+      return image
+    })
+    return done
+  }
+
   const row = run?.selected != null ? run.rows[run.selected] : undefined
   return {
     draft,
     change,
     run,
+    open,
+    opened: opened < 0 ? null : opened,
     start,
     stop: () => abort.current?.abort(),
     select: (selected: number) => setLatest((current) => current && { ...current, selected }),

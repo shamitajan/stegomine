@@ -294,6 +294,21 @@ export const api = {
     return request<Trial>(`/experiments/${id}/trials`, { method: 'POST', body: form, signal })
   },
 
+  /** Make the image of a trial again, with the same payload, settings and seed. */
+  rebuild(imageId: string, settings: Settings, seed: string | null, payload: ContentPayload | TestPayload) {
+    const form = new FormData()
+    form.append('payload_type', payload.kind)
+    form.append('channels', settings.channels)
+    for (const plane of settings.planes) form.append('planes', String(plane))
+    form.append('placement', settings.placement)
+    if (seed) form.append('seed', seed)
+    if (payload.kind === 'test_data') {
+      form.append('payload_bytes', String(payload.bytes))
+      form.append('payload_seed', payload.seed)
+    } else form.append('file', contentOf(payload), 'payload.bin') // Experiments use this name for every file.
+    return request<ImageInfo>(`/images/${imageId}/embed`, { method: 'POST', body: form })
+  },
+
   removeExperiment: (id: string) => request<void>(`/experiments/${id}`, { method: 'DELETE' }),
 
   pixels: (id: string, left: number, top: number, size: number) =>

@@ -165,7 +165,18 @@ export function App() {
         {/* Experiment figures hold nothing to focus, so the panel itself takes the focus for scrolling. */}
         <aside aria-label="Evidence" tabIndex={trial ? 0 : undefined} className={`${drawerClass('evidence')} border-l border-line max-lg:right-0 lg:w-80 lg:shrink-0`}>
           {trial ? (
-            <TrialEvidence baseline={experiment.run!.experiment!} row={trial} />
+            <TrialEvidence
+              baseline={experiment.run!.experiment!}
+              row={trial}
+              state={state}
+              opened={experiment.opened}
+              onOpen={async () => {
+                if (await experiment.open(trial.index)) {
+                  setView('slider')
+                  setDrawer(null)
+                }
+              }}
+            />
           ) : (
             <EvidencePanel state={state} operation={operation} capacity={capacity} payloadSize={payloadBytes(draft)} comparison={comparison} />
           )}

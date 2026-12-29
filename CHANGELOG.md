@@ -6,7 +6,8 @@
   2. All earlier settings still produce version 1, and images from 1.0.0 still open
 - A chosen seed repeats the same scattered positions. Salt and nonce stay random
 - Algorithm Playground: a fourth operation that tries one payload with up to 12 configurations and
-  compares them with each other and with the original image
+  compares them with each other and with the original image, as a table, a chart and histograms
+- Any result can be opened as a stego image, with exactly the pixels that were measured
 - Experiments in the local API: one payload, up to 12 configurations, and quality, statistics, time
   and recovery for each
 - The API and reports give MSE, PSNR and SSIM for each color channel

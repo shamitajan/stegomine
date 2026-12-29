@@ -1,10 +1,17 @@
 import { ChevronDown, ChevronUp, LoaderCircle } from 'lucide-react'
-import { useState } from 'react'
+import { lazy, Suspense, useState } from 'react'
 import type { Finding } from '../api/client'
+import { Segmented } from '../ui/controls'
 import { describeSettings, percent } from '../ui/format'
 import { letter } from './configurations'
 import { outcome, TESTS } from './findings'
 import type { Row, Run } from './useExperiment'
+
+// The chart library is large and not needed for the table.
+const ResultsChart = lazy(() => import('./ResultsChart'))
+const HistogramChange = lazy(() => import('./HistogramChange'))
+
+type Tab = 'table' | 'chart' | 'histograms'
 
 const STATUS = { waiting: 'Waiting', running: 'Running', stopped: 'Stopped' }
 
@@ -17,6 +24,8 @@ export function ResultsPanel({
   changed: boolean
   onSelect: (index: number) => void
 }) {
+  const [tab, setTab] = useState<Tab>('table')
+  const row = run.selected === null ? undefined : run.rows[run.selected]
   const [open, setOpen] = useState(true)
   const Toggle = open ? ChevronDown : ChevronUp
   return (
@@ -26,20 +35,48 @@ export function ResultsPanel({
         {changed && !run.running && (
           <p className="min-w-0 truncate text-xs text-muted">The settings have changed since this run.</p>
         )}
+        <div className="ml-auto">
+          <Segmented
+            label="Show results as"
+            value={tab}
+            options={[
+              { value: 'table', label: 'Table' },
+              { value: 'chart', label: 'Chart' },
+              { value: 'histograms', label: 'Histograms', name: 'Histogram change' },
+            ]}
+            onChange={(next) => {
+              setTab(next)
+              setOpen(true)
+            }}
+          />
+        </div>
         <button
           type="button"
           aria-expanded={open}
           aria-label={open ? 'Collapse results' : 'Expand results'}
           onClick={() => setOpen(!open)}
-          className="ml-auto rounded p-1.5 text-muted hover:bg-raised hover:text-ink"
+          className="rounded p-1.5 text-muted hover:bg-raised hover:text-ink"
         >
           <Toggle aria-hidden className="size-4" />
         </button>
       </div>
       {open && (
         <div className="h-72 overflow-auto pb-2 [@media(max-height:800px)]:h-56 [@media(max-height:650px)]:h-40">
-          <ResultsTable run={run} onSelect={onSelect} />
-          <Notes run={run} />
+          {tab === 'table' && (
+            <>
+              <ResultsTable run={run} onSelect={onSelect} />
+              <Notes run={run} />
+            </>
+          )}
+          <Suspense fallback={null}>
+            {tab === 'chart' && <ResultsChart run={run} onSelect={onSelect} />}
+            {tab === 'histograms' &&
+              (run.experiment && row?.status === 'done' ? (
+                <HistogramChange before={run.experiment.channels} after={row.trial.channels} name={`${letter(run.selected!)}: ${describeSettings(row.configuration)}`} />
+              ) : (
+                <p className="px-3 text-muted">Choose a finished row in the table first.</p>
+              ))}
+          </Suspense>
         </div>
       )}
     </section>
