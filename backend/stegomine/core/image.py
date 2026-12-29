@@ -106,6 +106,17 @@ def load_png(data: bytes) -> LoadedImage:
     return LoadedImage(data, rgb, alpha, structure, hashlib.sha256(data).hexdigest())
 
 
+def pixel_hash(rgb: np.ndarray) -> str:
+    """SHA-256 of the size and RGB values.
+
+    A file hash would also depend on the PNG compression, which differs between computers.
+    """
+    height, width = rgb.shape[:2]
+    digest = hashlib.sha256(f"{width}x{height} RGB ".encode())
+    digest.update(np.ascontiguousarray(rgb))
+    return digest.hexdigest()
+
+
 def encode_png(rgb: np.ndarray, source: LoadedImage) -> bytes:
     """Write a new PNG with the source's transparency and color display settings."""
     if source.alpha is None:

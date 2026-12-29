@@ -18,11 +18,33 @@ Errors have one shape: `{"error": {"code", "message", "details"}}`.
 | `GET /images/{id}/pixels` | Exact values of a block, up to 64 × 64 (`left`, `top`, `size`) |
 | `POST /compare` | Compare `original_id` with `suspect_id` |
 | `GET /compare/view` | PNG of the differences. `mode` is `changed` or `amplified` |
+| `POST /experiments` | Start an experiment on an open image. Returns statistics of the original |
+| `POST /experiments/{id}/trials` | Run one configuration and return its figures |
+| `GET /experiments/{id}`, `DELETE /experiments/{id}` | Read or remove the figures |
 | `POST /reports` | Report for `image_id`, optional `original_id`, `format` `html` or `json` |
+
+## Placement options
 
 `embed` takes `channels`, `placement` and either `bits` (the lowest 1 to 4) or `planes` (1 to 4
 numbers from 0 to 7, one form field each). With scattered placement, an optional `seed` of 16
 lowercase hexadecimal digits repeats the same positions. `capacity` also accepts `bits` or `planes`.
 
+## Messages
+
 Send a message to `embed` as a `file` part with `payload_type=text` to keep its line breaks
 unchanged. A plain `text` field also works, but browsers rewrite line breaks in form fields.
+
+## Experiments
+
+Start with `image_id`, `payload_type` and the payload: `file` for a message (`text`) or a file, or
+`payload_bytes` and `payload_seed` for `test_data`. Test data is random-looking and the same seed
+always gives the same bytes. Each trial takes the settings of `embed`, except encryption, because
+an encrypted payload is different every time. When a scattered trial has no `seed`, one is chosen
+and returned.
+
+A message or file must be sent again with each trial, because the service keeps only its hash.
+Files are stored under the name `payload.bin`. To rebuild a trial's image, send the same payload,
+name, settings and seed to `embed`. Its `pixels_sha256` then equals the trial's.
+
+An experiment holds up to 12 trials. The service keeps the last 10 experiments for an hour after
+their last use, and removes them together with their image.

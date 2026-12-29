@@ -15,27 +15,35 @@ from .. import __version__, config
 from ..analysis.analyze import Analysis, analyze
 from ..core import views
 from ..core.filenames import safe_filename
-from ..core.image import encode_png, load_png
+from ..core.image import encode_png, load_png, pixel_hash
 from ..errors import StegomineError
+from ..experiments import payloads
 from ..forensics import report
 from ..forensics.compare import Comparison, check_same_size, compare
 from ..stego import engine
 from ..stego.container import Payload, PayloadType
 from ..stego.engine import EmbedSettings
 from . import schemas
-from .store import EmbedRecord, ImageStore, StoredImage
+from .store import EmbedRecord, ExperimentStore, ImageStore, StoredImage
 
 router = APIRouter(prefix="/api/v1")
 
 # Large images and key derivation are memory-hungry, so only a few run at once.
-_heavy = threading.BoundedSemaphore(2)
+heavy = threading.BoundedSemaphore(2)
 
 
 def get_store(request: Request) -> ImageStore:
     return request.app.state.store
 
 
+def get_experiments(request: Request) -> ExperimentStore:
+    return request.app.state.experiments
+
+
 Store = Annotated[ImageStore, Depends(get_store)]
+Experiments = Annotated[ExperimentStore, Depends(get_experiments)]
+Seed = Annotated[str | None, Form(pattern="^[0-9a-f]{16}$")]
+TestDataSize = Annotated[int | None, Form(ge=1, le=config.MAX_PAYLOAD_BYTES)]
 
 
 @router.get("/health")
@@ -49,13 +57,14 @@ def health() -> schemas.HealthOut:
         max_text_bytes=config.MAX_TEXT_BYTES,
         min_password_chars=config.MIN_PASSWORD_CHARS,
         image_ttl_seconds=config.IMAGE_TTL_SECONDS,
+        max_trials=config.MAX_TRIALS,
     )
 
 
 @router.post("/images", status_code=201)
 def upload_image(store: Store, file: Annotated[UploadFile, File()]) -> schemas.ImageOut:
     data = file.file.read(config.MAX_IMAGE_BYTES + 1)
-    with _heavy:
+    with heavy:
         image = load_png(data)
     return schemas.ImageOut.of(store.add(safe_filename(file.filename, "image.png"), image))
 
@@ -83,8 +92,9 @@ def get_image_file(store: Store, image_id: str, download: bool = False) -> Respo
 
 
 @router.delete("/images/{image_id}", status_code=204)
-def delete_image(store: Store, image_id: str) -> None:
+def delete_image(store: Store, experiments: Experiments, image_id: str) -> None:
     store.remove(image_id)
+    experiments.forget_image(image_id)
 
 
 @router.post("/images/{image_id}/capacity")
@@ -93,7 +103,7 @@ def get_capacity(store: Store, image_id: str, options: schemas.CapacityIn) -> sc
     filename = safe_filename(options.filename) if options.filename else ""
     result = engine.capacity(
         image.width * image.height,
-        _embed_settings(options.channels, options.bits, options.planes),
+        embed_settings(options.channels, options.bits, options.planes),
         encrypted=options.encrypt,
         filename=filename,
     )
@@ -105,7 +115,7 @@ def get_capacity(store: Store, image_id: str, options: schemas.CapacityIn) -> sc
     )
 
 
-def _embed_settings(
+def embed_settings(
     channels: str, bits: int | None, planes: list[int] | None, *, scattered: bool = False
 ) -> EmbedSettings:
     if planes is None:
@@ -115,7 +125,23 @@ def _embed_settings(
     return EmbedSettings(channels, scattered=scattered, planes=tuple(planes))
 
 
-def _read_payload(kind: str, text: str | None, file: UploadFile | None) -> Payload:
+def read_payload(
+    kind: str,
+    text: str | None,
+    file: UploadFile | None,
+    size: int | None = None,
+    seed: str | None = None,
+) -> Payload:
+    if kind == "test_data":
+        if size is None or seed is None or text or file is not None:
+            raise StegomineError(
+                "missing_test_data", "Test data needs a size and a seed, and nothing else.", 422
+            )
+        return payloads.generate(bytes.fromhex(seed), size)
+    if size is not None or seed is not None:
+        raise StegomineError(
+            "unexpected_test_data", "Only test data takes a payload size and seed.", 422
+        )
     if kind == "text":
         # Browsers rewrite line breaks in form fields, so the interface sends messages as a
         # file part, which arrives unchanged. The plain field remains for other clients.
@@ -151,16 +177,18 @@ def _read_payload(kind: str, text: str | None, file: UploadFile | None) -> Paylo
 def embed_payload(
     store: Store,
     image_id: str,
-    payload_type: Annotated[schemas.PayloadKind, Form()],
+    payload_type: Annotated[schemas.PayloadSource, Form()],
     channels: Annotated[str, Form()] = "RGB",
     bits: Annotated[int | None, Form()] = None,
     planes: Annotated[list[int] | None, Form()] = None,
     placement: Annotated[schemas.Placement, Form()] = "sequential",
-    seed: Annotated[str | None, Form(pattern="^[0-9a-f]{16}$")] = None,
+    seed: Seed = None,
     encrypt: Annotated[bool, Form()] = False,
     password: Annotated[str | None, Form()] = None,
     text: Annotated[str | None, Form()] = None,
     file: Annotated[UploadFile | None, File()] = None,
+    payload_bytes: TestDataSize = None,
+    payload_seed: Seed = None,
 ) -> schemas.ImageOut:
     # A password that would be ignored could leave the user believing the payload is safe.
     if bool(password) != encrypt:
@@ -170,9 +198,9 @@ def embed_payload(
             422,
         )
     source = store.get(image_id)
-    settings = _embed_settings(channels, bits, planes, scattered=placement == "scattered")
-    payload = _read_payload(payload_type, text, file)
-    with _heavy:
+    settings = embed_settings(channels, bits, planes, scattered=placement == "scattered")
+    payload = read_payload(payload_type, text, file, payload_bytes, payload_seed)
+    with heavy:
         pixels = engine.embed(
             source.image.rgb,
             payload,
@@ -199,10 +227,11 @@ def embed_payload(
         source_id=source.id,
         settings=settings,
         encrypted=encrypt,
-        payload_type=payload_type,
+        payload_type=payload.type.name.lower(),
         payload_bytes=len(payload.content),
         capacity_bytes=min(available.maximum, config.MAX_PAYLOAD_BYTES),
         quality=quality,
+        pixels_sha256=pixel_hash(result.rgb),
     )
     stem = source.filename.rsplit(".", 1)[0]
     stored = store.add(safe_filename(f"{stem}-stego.png"), result, record)
@@ -215,13 +244,13 @@ def detect_payload(store: Store, image_id: str) -> schemas.DetectionOut:
     return schemas.DetectionOut.of(engine.detect(store.get(image_id).image.rgb))
 
 
-def _analysis(item: StoredImage) -> Analysis:
-    with _heavy:
+def analysis_of(item: StoredImage) -> Analysis:
+    with heavy:
         return item.result("analysis", lambda: analyze(item.image))
 
 
 def _comparison(original: StoredImage, suspect: StoredImage) -> Comparison:
-    with _heavy:
+    with heavy:
         return suspect.result(
             ("comparison", original.id), lambda: compare(original.image.rgb, suspect.image.rgb)
         )
@@ -233,7 +262,7 @@ def _view(pixels: np.ndarray) -> Response:
 
 @router.post("/images/{image_id}/analyze")
 def analyze_image(store: Store, image_id: str) -> schemas.AnalysisOut:
-    return schemas.AnalysisOut.of(_analysis(store.get(image_id)))
+    return schemas.AnalysisOut.of(analysis_of(store.get(image_id)))
 
 
 @router.get("/images/{image_id}/view")
@@ -241,7 +270,7 @@ def view_image(
     store: Store, image_id: str, channel: str = "RGB", plane: int | None = None
 ) -> Response:
     rgb = store.get(image_id).image.rgb
-    with _heavy:
+    with heavy:
         return _view(views.layer(rgb, channel, plane))
 
 
@@ -279,10 +308,10 @@ def view_difference(
     first, second = original.image.rgb, suspect.image.rgb
     check_same_size(first, second)
     if mode == "changed":
-        with _heavy:
+        with heavy:
             return _view(views.changed_pixels(first, second))
     factor = views.amplification(_comparison(original, suspect).max_difference)
-    with _heavy:
+    with heavy:
         return _view(views.amplified_difference(first, second, factor))
 
 
@@ -293,13 +322,13 @@ def create_report(store: Store, options: schemas.ReportIn) -> Response:
     data = report.collect(
         suspect.filename,
         suspect.image,
-        _analysis(suspect),
+        analysis_of(suspect),
         original=(original.filename, original.image) if original else None,
         comparison=_comparison(original, suspect) if original else None,
     )
     stem = suspect.filename.rsplit(".", 1)[0]
     name = quote(safe_filename(f"{stem}-report.{options.format}"), safe="")
-    with _heavy:
+    with heavy:
         content = report.to_json(data) if options.format == "json" else report.to_html(data)
     return Response(
         content,
@@ -311,7 +340,7 @@ def create_report(store: Store, options: schemas.ReportIn) -> Response:
 @router.post("/images/{image_id}/extract")
 def extract_payload(store: Store, image_id: str, options: schemas.ExtractIn) -> schemas.ExtractOut:
     item = store.get(image_id)
-    with _heavy:
+    with heavy:
         header, payload = engine.extract(item.image.rgb, options.password, options.index)
     is_text = payload.type is PayloadType.TEXT
     return schemas.ExtractOut(

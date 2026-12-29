@@ -9,7 +9,8 @@ Browser (React)                    Python service on 127.0.0.1
                                    │   ├─ stego: container, LSB, engine    │
                                    │   ├─ crypto: Argon2id, AES-256-GCM    │
                                    │   ├─ analysis: statistics, metadata   │
-                                   │   └─ forensics: comparison, reports   │
+                                   │   ├─ forensics: comparison, reports   │
+                                   │   └─ experiments: runner, test data   │
                                    └───────────────────────────────────────┘
 ```
 
@@ -30,6 +31,8 @@ Browser (React)                    Python service on 127.0.0.1
 | `analysis/findings.py` | What the measurements mean, with thresholds and wording |
 | `forensics/compare.py` | MSE, PSNR, SSIM and changed bits |
 | `forensics/report.py` | HTML and JSON reports |
+| `experiments/payloads.py` | Repeatable test data |
+| `experiments/runner.py` | Runs one configuration and keeps only its figures |
 | `api/` | Request checks, routes, response shapes and the in-memory image store |
 
 The engines know nothing about HTTP, so each can be tested and used alone.

@@ -17,9 +17,9 @@ from starlette.formparsers import MultiPartParser
 
 from .. import __version__, config
 from ..errors import StegomineError
-from .routes import router
+from . import experiments, routes
 from .security import LocalOnlyMiddleware
-from .store import ImageStore
+from .store import ExperimentStore, ImageStore
 
 FRONTEND_BUILD = Path(__file__).resolve().parents[3] / "frontend" / "dist"
 
@@ -67,6 +67,7 @@ async def _cleanup(app: FastAPI) -> AsyncIterator[None]:
         while True:
             await asyncio.sleep(config.CLEANUP_SECONDS)
             app.state.store.drop_expired()
+            app.state.experiments.drop_expired()
 
     task = asyncio.create_task(sweep())
     try:
@@ -88,10 +89,12 @@ def create_app(frontend: Path = FRONTEND_BUILD) -> FastAPI:
         title="STEGOMINE", version=__version__, docs_url=None, redoc_url=None, lifespan=_cleanup
     )
     app.state.store = ImageStore()
+    app.state.experiments = ExperimentStore()
     app.add_exception_handler(StegomineError, _known_error)
     app.add_exception_handler(RequestValidationError, _invalid_request)
     app.add_exception_handler(HTTPException, _http_error)
-    app.include_router(router)
+    app.include_router(routes.router)
+    app.include_router(experiments.router)
     if frontend.is_dir():
         app.mount("/", StaticFiles(directory=frontend, html=True), name="frontend")
     app.add_middleware(LocalOnlyMiddleware)

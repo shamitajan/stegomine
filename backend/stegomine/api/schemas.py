@@ -9,13 +9,15 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from ..analysis.analyze import Analysis
 from ..analysis.findings import NOTICE, Level
+from ..experiments.runner import Trial
 from ..forensics.compare import Comparison
 from ..stego.container import Header
 from ..stego.engine import MAX_HEADERS, Detection, EmbedSettings
-from .store import EmbedRecord, StoredImage
+from .store import EmbedRecord, Experiment, StoredImage
 
 Placement = Literal["sequential", "scattered"]
 PayloadKind = Literal["text", "file"]
+PayloadSource = Literal["text", "file", "test_data"]
 
 
 class Out(BaseModel):
@@ -80,6 +82,7 @@ class EmbedOut(BaseModel):
     payload_bytes: int
     capacity_bytes: int
     quality: ComparisonOut
+    pixels_sha256: str
 
     @classmethod
     def of(cls, record: EmbedRecord) -> EmbedOut:
@@ -91,6 +94,7 @@ class EmbedOut(BaseModel):
             payload_bytes=record.payload_bytes,
             capacity_bytes=record.capacity_bytes,
             quality=ComparisonOut.of(record.quality),
+            pixels_sha256=record.pixels_sha256,
         )
 
 
@@ -274,6 +278,75 @@ class AnalysisOut(BaseModel):
         )
 
 
+class TrialOut(BaseModel):
+    number: int = Field(description="Position in the experiment, from 1.")
+    settings: SettingsOut
+    seed: str | None
+    payload_bytes: int
+    capacity_bytes: int
+    quality: ComparisonOut
+    channels: list[ChannelOut]
+    findings: list[FindingOut]
+    recovered: bool = Field(description="The digest was valid and every byte came back.")
+    embed_ms: float
+    extract_ms: float
+    pixels_sha256: str
+
+    @classmethod
+    def of(cls, number: int, trial: Trial) -> TrialOut:
+        return cls(
+            number=number,
+            settings=SettingsOut.of(trial.settings),
+            seed=trial.seed.hex() if trial.seed else None,
+            payload_bytes=trial.payload_bytes,
+            capacity_bytes=trial.capacity_bytes,
+            quality=ComparisonOut.of(trial.quality),
+            channels=[ChannelOut.model_validate(item) for item in trial.channels],
+            findings=[FindingOut.model_validate(item) for item in trial.findings],
+            recovered=trial.recovered,
+            embed_ms=trial.embed_ms,
+            extract_ms=trial.extract_ms,
+            pixels_sha256=trial.pixels_sha256,
+        )
+
+
+class ExperimentPayloadOut(BaseModel):
+    kind: PayloadSource
+    size_bytes: int
+    seed: str | None
+
+
+class ExperimentOut(BaseModel):
+    id: str
+    created_at: datetime
+    image_id: str
+    filename: str
+    payload: ExperimentPayloadOut
+    notice: str
+    channels: list[ChannelOut] = Field(description="Statistics of the unchanged image.")
+    findings: list[FindingOut]
+    trials: list[TrialOut]
+
+    @classmethod
+    def of(cls, item: Experiment) -> ExperimentOut:
+        payload = item.payload
+        return cls(
+            id=item.id,
+            created_at=item.created_at,
+            image_id=item.image_id,
+            filename=item.filename,
+            payload=ExperimentPayloadOut(
+                kind=payload.kind,
+                size_bytes=payload.size,
+                seed=payload.seed.hex() if payload.seed else None,
+            ),
+            notice=NOTICE,
+            channels=[ChannelOut.model_validate(channel) for channel in item.channels],
+            findings=[FindingOut.model_validate(finding) for finding in item.findings],
+            trials=[TrialOut.of(i, trial) for i, trial in enumerate(item.trials, 1)],
+        )
+
+
 class CompareIn(BaseModel):
     original_id: str = Field(max_length=64)
     suspect_id: str = Field(max_length=64)
@@ -318,3 +391,4 @@ class HealthOut(BaseModel):
     max_text_bytes: int
     min_password_chars: int
     image_ttl_seconds: int
+    max_trials: int

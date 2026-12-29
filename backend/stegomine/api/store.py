@@ -1,4 +1,4 @@
-"""Images held in memory for the session. Nothing is written to disk."""
+"""Images and experiment figures held in memory for the session. Nothing is written to disk."""
 
 from __future__ import annotations
 
@@ -12,8 +12,11 @@ from datetime import UTC, datetime
 from typing import Any
 
 from .. import config
+from ..analysis.findings import Finding
+from ..analysis.statistics import ChannelStatistics
 from ..core.image import LoadedImage
 from ..errors import StegomineError
+from ..experiments.runner import Trial
 from ..forensics.compare import Comparison
 from ..stego.engine import EmbedSettings
 
@@ -29,6 +32,7 @@ class EmbedRecord:
     payload_bytes: int
     capacity_bytes: int
     quality: Comparison
+    pixels_sha256: str
 
 
 @dataclass(frozen=True)
@@ -103,3 +107,98 @@ class ImageStore:
         for image_id, (_, used_at) in list(self._items.items()):
             if used_at < oldest_allowed:
                 del self._items[image_id]
+
+
+@dataclass(frozen=True)
+class PayloadRecord:
+    """What an experiment stores. The hash makes sure that every trial uses the same content."""
+
+    kind: str
+    size: int
+    sha256: str
+    seed: bytes | None = None
+
+
+@dataclass(frozen=True)
+class Experiment:
+    """The figures of one experiment. It never holds pixels or payload content."""
+
+    id: str
+    image_id: str
+    filename: str
+    image_sha256: str
+    width: int
+    height: int
+    payload: PayloadRecord
+    channels: tuple[ChannelStatistics, ...]
+    findings: tuple[Finding, ...]
+    trials: list[Trial] = field(default_factory=list)
+    created_at: datetime = field(default_factory=lambda: datetime.now(UTC))
+
+
+class ExperimentStore:
+    def __init__(self, clock: Callable[[], float] = time.monotonic) -> None:
+        self._items: OrderedDict[str, tuple[Experiment, float]] = OrderedDict()
+        self._lock = threading.Lock()
+        self._clock = clock
+
+    def add(self, **details: Any) -> Experiment:
+        item = Experiment(id=secrets.token_urlsafe(18), **details)
+        with self._lock:
+            self._drop_expired()
+            self._items[item.id] = (item, self._clock())
+            while len(self._items) > config.MAX_EXPERIMENTS:
+                self._items.popitem(last=False)
+        return item
+
+    def get(self, experiment_id: str) -> Experiment:
+        with self._lock:
+            self._drop_expired()
+            if experiment_id not in self._items:
+                raise StegomineError(
+                    "experiment_not_found",
+                    "That experiment is no longer in this session. Run it again.",
+                    404,
+                )
+            item, _ = self._items[experiment_id]
+            self._items[experiment_id] = (item, self._clock())
+            self._items.move_to_end(experiment_id)
+            return item
+
+    def check_room(self, experiment: Experiment) -> None:
+        if len(experiment.trials) >= config.MAX_TRIALS:
+            raise StegomineError(
+                "too_many_trials",
+                "This experiment is full. Start a new one.",
+                422,
+                limit=config.MAX_TRIALS,
+            )
+
+    def add_trial(self, experiment: Experiment, trial: Trial) -> int:
+        """Return the number of the trial, counted from 1."""
+        with self._lock:
+            self.check_room(experiment)
+            experiment.trials.append(trial)
+            return len(experiment.trials)
+
+    def remove(self, experiment_id: str) -> None:
+        self.get(experiment_id)
+        with self._lock:
+            self._items.pop(experiment_id, None)
+
+    def forget_image(self, image_id: str) -> None:
+        """Figures describe a private image, so they go when the user removes it."""
+        with self._lock:
+            for key, (item, _) in list(self._items.items()):
+                if item.image_id == image_id:
+                    del self._items[key]
+
+    def drop_expired(self) -> None:
+        with self._lock:
+            self._drop_expired()
+
+    def _drop_expired(self) -> None:
+        oldest_allowed = self._clock() - config.IMAGE_TTL_SECONDS
+        for key, (_, used_at) in list(self._items.items()):
+            if used_at < oldest_allowed:
+                del self._items[key]
