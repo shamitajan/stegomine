@@ -8,6 +8,8 @@ from dataclasses import dataclass
 import numpy as np
 from scipy.stats import chi2
 
+from .weighted import Weighted, weighted
+
 CHANNELS = "RGB"
 PREFIXES = (0.01, 0.02, 0.03, 0.05, 0.075, *(round(0.1 + step * 0.05, 2) for step in range(19)))
 
@@ -54,6 +56,7 @@ class ChannelStatistics:
     """Estimated share of pixels carrying replaced LSBs, or None without a usable solution."""
     plane_pair_estimates: tuple[float | None, ...]
     """The same estimate for bits 0 to 7. Experimental above bit 0, so no finding uses it."""
+    weighted: Weighted
 
 
 def entropy(counts: np.ndarray) -> float:
@@ -199,6 +202,7 @@ def measure_channel(name: str, values: np.ndarray) -> ChannelStatistics:
         chi_square=_chi_curve(values),
         sample_pair_estimate=estimates[0],
         plane_pair_estimates=estimates,
+        weighted=weighted(values),
     )
 
 

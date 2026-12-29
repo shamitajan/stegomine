@@ -1,0 +1,257 @@
+"""Weighted stego-image analysis: how many bits of a plane look replaced, and in which rows.
+
+The method of Fridrich and Goljan, with the pixel filter, weights and bias correction of Ker and
+Boehme (2008). Each pixel is predicted from its eight neighbors. Replacing a bit pushes a pixel
+away from its prediction in a direction that the bit itself reveals: a replaced bit that is now 1
+made the pixel too high, and one that is now 0 made it too low. Pixels in smooth areas count more.
+
+The published method covers the lowest bit. Two things change in higher planes:
+
+- Neighboring pixels often have the same bit, and their replaced bits move the prediction. The
+  result is too high without the bias correction, which measures how often neighbors agree.
+- A replaced bit raises the variance around it, so the weights would favor areas without data. The
+  constant in the weight therefore grows with the size of a step in the plane.
+
+An image is reduced to tables of whole numbers in one scan, so every computer gives the same
+figures.
+"""
+
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass
+
+import numpy as np
+
+PLANES = 6
+BANDS = 64
+
+# Pixels are sorted into classes by the variance of their neighbors, three for each doubling of
+# variance + 5. All pixels of a class have the weight of its middle.
+_CLASSES = 36
+_LIMITS = [math.ceil(320 * 2 ** (number / 3)) - 320 for number in range(1, _CLASSES)]
+CLASS_VARIANCE = np.array([5 * 2 ** ((number + 0.5) / 3) - 5 for number in range(_CLASSES)])
+# 64 times the variance of eight values from 0 to 255 is at most 1,040,400.
+_CLASS_OF = np.searchsorted(_LIMITS, np.arange(1_040_401), side="right").astype(np.int32)
+
+# Near black and white a pixel can only move one way, which would look like a change. Plane b uses
+# the values from 2 steps up to 2 steps below 256. This is the number of planes a value is good for.
+_USABLE_PLANES = np.array(
+    [
+        sum(2 << plane <= value < 256 - (2 << plane) for plane in range(PLANES))
+        for value in range(256)
+    ],
+    np.int32,
+)
+
+
+def weight_constant(plane: int) -> float:
+    """The published constant is 5. Random bits in a plane add a variance of 4^plane / 4."""
+    return max(5.0, 0.75 * 4**plane)
+
+
+@dataclass(frozen=True)
+class Stretch:
+    """The run of rows whose estimate stands out most from the rest of the image."""
+
+    start: float
+    end: float
+    """Position from the top, as a share of the image height."""
+    inside: float
+    outside: float
+    """Estimated share of replaced bits within the run and in all other rows."""
+    strength: float
+    """Difference between the two, in standard errors."""
+
+
+@dataclass(frozen=True)
+class WeightedPlane:
+    plane: int
+    estimate: float | None
+    """Estimated share of replaced bits. None when no pixel can be used."""
+    error: float | None
+    """Standard error of the estimate from random variation alone."""
+    bands: tuple[float | None, ...]
+    """The estimate for equal strips of the image, from top to bottom."""
+    stretch: Stretch | None
+
+
+@dataclass(frozen=True)
+class Weighted:
+    residual: float | None
+    """Mean squared distance between pixels and their prediction. Drawings are near 0."""
+    planes: tuple[WeightedPlane, ...]
+
+
+@dataclass(frozen=True)
+class _Tables:
+    """What is known about each strip of rows. Every plane can be read from these."""
+
+    values: np.ndarray
+    """Strip, figure, class, pixel value. Figures: pixels, sum of 4 times the distance from the
+    prediction, and sum of its square."""
+    pairs: np.ndarray
+    """Strip, class, planes the pixel is good for, bits that differ from the neighbor. Neighbors at
+    a side count 2 and those at a corner count -1, as in the prediction."""
+
+
+def _scan(values: np.ndarray, edges: np.ndarray) -> _Tables:
+    strips = len(edges) - 1
+    counts = np.zeros((strips, 3, _CLASSES, 256))
+    pairs = np.zeros((strips, _CLASSES, PLANES + 1, 1 << PLANES))
+    pair_bins = pairs[0].size
+    for strip, (top, bottom) in enumerate(zip(edges[:-1], edges[1:], strict=True)):
+        rows = values[top : bottom + 2]
+        middle = rows[1:-1, 1:-1]
+        block = rows.astype(np.int32)
+        # The published filter is the second difference along rows and then along columns.
+        across = block[:, :-2] - 2 * block[:, 1:-1] + block[:, 2:]
+        distance = (across[:-2] - 2 * across[1:-1] + across[2:]).reshape(-1)
+        # 64 times the variance of the eight neighbors. The pixel itself must stay out: a changed
+        # pixel would raise the variance, lose weight and pull every estimate down.
+        total = block[:, :-2] + block[:, 1:-1] + block[:, 2:]
+        total = total[:-2] + total[1:-1] + total[2:] - block[1:-1, 1:-1]
+        np.square(block, out=block)
+        spread = block[:, :-2] + block[:, 1:-1] + block[:, 2:]
+        spread = spread[:-2] + spread[1:-1] + spread[2:] - block[1:-1, 1:-1]
+        kind = _CLASS_OF[8 * spread - total * total]
+
+        place = (kind * 256 + middle).reshape(-1).astype(np.intp)
+        size = _CLASSES * 256
+        counts[strip, 0] = np.bincount(place, minlength=size).reshape(_CLASSES, 256)
+        counts[strip, 1] = np.bincount(place, distance, size).reshape(_CLASSES, 256)
+        counts[strip, 2] = np.bincount(place, distance * distance, size).reshape(_CLASSES, 256)
+
+        place = (kind * (PLANES + 1) + _USABLE_PLANES[middle]) << PLANES
+        height, width = rows.shape
+        for down in (0, 1, 2):
+            for right in (0, 1, 2):
+                if down == right == 1:
+                    continue
+                near = rows[down : height - 2 + down, right : width - 2 + right]
+                differ = (middle ^ near) & ((1 << PLANES) - 1)
+                found = np.bincount((place + differ).reshape(-1), minlength=pair_bins)
+                pairs[strip] += found.reshape(pairs[0].shape) * (
+                    2 if down == 1 or right == 1 else -1
+                )
+    return _Tables(counts, pairs)
+
+
+def _plane_sums(tables: _Tables, plane: int) -> np.ndarray:
+    """For each strip: sums of signed distance, weight, squared distance, agreement between
+    neighbors, and squared weight."""
+    step = 1 << plane
+    usable = (_USABLE_PLANES > plane).astype(np.float64)
+    signs = np.where(np.arange(256) & step, usable, -usable)
+    same = np.where(np.arange(1 << PLANES) & step, -1.0, 1.0)
+    # Whole numbers up to here, so these sums are exact on every computer.
+    pixels = tables.values[:, 0] @ usable
+    distance = tables.values[:, 1] @ signs
+    squared = tables.values[:, 2] @ usable
+    agreement = tables.pairs[:, :, plane + 1 :].sum(axis=2) @ same
+    weight = 1 / (weight_constant(plane) + CLASS_VARIANCE)
+    return np.stack(
+        [
+            (distance * weight).sum(axis=1) / (2 * step),
+            (pixels * weight).sum(axis=1),
+            (squared * weight**2).sum(axis=1) / (2 * step) ** 2,
+            (agreement * weight).sum(axis=1) / 4,
+            (pixels * weight**2).sum(axis=1),
+        ]
+    )
+
+
+def _share(sums: np.ndarray) -> float | None:
+    """The share of replaced bits, without the part that replaced neighbors add.
+
+    With a share p replaced at random, the signed distance gives p + p(1 - p)A and neighbors agree
+    by (1 - p)^2 A, where A is their agreement before. Removing A leaves a quadratic equation.
+    This assumes that pixels are replaced independently. Placement in a regular pattern can replace
+    neighbors together or never, and then the share is less exact in planes 2 and above.
+    """
+    signed, weight, _, agreement, squared_weight = sums
+    if weight <= 0:
+        return None
+    found, agree = signed / weight, agreement / weight
+    # Agreement that random bits would also show says nothing, and near a share of 1 it would be
+    # magnified. Its variance for random bits is 4 / 4 + 4 / 16.
+    if abs(agree) <= 2 * math.sqrt(1.25 * squared_weight) / weight:
+        agree = 0.0
+    half = (1 + agree + found) / 2
+    return float(half - math.sqrt(max(half * half - found, 0.0)))
+
+
+def _stretch(sums: np.ndarray, edges: np.ndarray, rows: int) -> tuple[Stretch, float] | None:
+    """Compare every run of strips with the rest of the image.
+
+    Also returns the share for the whole image, from both parts. Data stored in order fills one
+    part and leaves the other alone, so the two need their own bias correction.
+    """
+    total = np.concatenate((np.zeros((5, 1)), np.cumsum(sums, axis=1)), axis=1)
+    first, last = np.triu_indices(len(edges), 1)
+    signed, weight, squared = (total[:, last] - total[:, first])[:3]
+    whole = total[:, -1]
+    outside = whole[1] - weight
+    usable = (weight > 0) & (outside > whole[1] * 0.02)
+    if not usable.any():
+        return None
+    first, last = first[usable], last[usable]
+    signed, weight, squared, outside = (a[usable] for a in (signed, weight, squared, outside))
+    inside_share = signed / weight
+    outside_share = (whole[0] - signed) / outside
+    error = np.sqrt(squared / weight**2 + np.maximum(whole[2] - squared, 0) / outside**2)
+    strength = np.where(
+        error > 0, (inside_share - outside_share) / np.where(error > 0, error, 1), 0
+    )
+    best = int(strength.argmax())
+    chosen = total[:, last[best]] - total[:, first[best]]
+    # The first and last strip can be partly filled, which would lower the share inside.
+    core = chosen
+    if last[best] - first[best] > 2:
+        inner = total[:, last[best] - 1] - total[:, first[best] + 1]
+        core = inner if inner[1] > 0 else chosen
+    inside, others = _share(core), _share(whole - chosen)
+    if inside is None or others is None:
+        return None
+    portion = float((edges[last[best]] - edges[first[best]]) / (rows - 2))
+    stretch = Stretch(
+        # The first and last row of the image have no result of their own.
+        start=float((edges[first[best]] + 1) / rows) if first[best] else 0.0,
+        end=float((edges[last[best]] + 1) / rows) if last[best] < len(edges) - 1 else 1.0,
+        inside=inside,
+        outside=others,
+        strength=float(strength[best]),
+    )
+    return stretch, inside * portion + others * (1 - portion)
+
+
+def weighted(values: np.ndarray) -> Weighted:
+    """Examine planes 0 to 5 of one channel."""
+    rows, columns = values.shape
+    if rows < 3 or columns < 3:
+        empty = tuple(WeightedPlane(plane, None, None, (), None) for plane in range(PLANES))
+        return Weighted(None, empty)
+    edges = np.unique(np.linspace(0, rows - 2, BANDS + 1).round().astype(int))
+    tables = _scan(values, edges)
+    planes = []
+    for plane in range(PLANES):
+        sums = _plane_sums(tables, plane)
+        whole = sums.sum(axis=1)
+        estimate = _share(whole)
+        if estimate is None:
+            planes.append(WeightedPlane(plane, None, None, (), None))
+            continue
+        found = _stretch(sums, edges, rows)
+        planes.append(
+            WeightedPlane(
+                plane=plane,
+                estimate=found[1] if found else estimate,
+                error=math.sqrt(whole[2]) / float(whole[1]),
+                bands=tuple(_share(sums[:, strip]) for strip in range(sums.shape[1])),
+                stretch=found[0] if found else None,
+            )
+        )
+    weight = 1 / (weight_constant(0) + CLASS_VARIANCE)
+    pixels, _, squared = tables.values.sum(axis=(0, 3))
+    residual = float((squared * weight).sum() / (pixels * weight).sum() / 16)
+    return Weighted(residual, tuple(planes))

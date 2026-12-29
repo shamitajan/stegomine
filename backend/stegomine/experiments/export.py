@@ -13,6 +13,7 @@ from ..analysis.findings import NOTICE, Level
 from ..forensics.html import CHANNEL_NAMES, LEVELS, definitions, page, percent, table
 
 if TYPE_CHECKING:
+    from ..analysis.statistics import ChannelStatistics
     from ..api.store import Experiment
 
 FORMAT = "stegomine-experiment"
@@ -172,6 +173,14 @@ def _plain(item: Any) -> Any:
     return item
 
 
+def _channels(channels: tuple[ChannelStatistics, ...]) -> list[dict[str, Any]]:
+    """The figures that this format holds."""
+    return [
+        {name: _plain(getattr(channel, name)) for name in ExportedChannel.model_fields}
+        for channel in channels
+    ]
+
+
 def collect(
     experiment: Experiment, *, fingerprints: bool, now: datetime | None = None
 ) -> ExportedExperiment:
@@ -200,7 +209,7 @@ def collect(
             sha256=payload.sha256 if show else None,
         ),
         original={
-            "channels": _plain(experiment.channels),
+            "channels": _channels(experiment.channels),
             "findings": _plain(experiment.findings),
         },
         trials=[
@@ -216,7 +225,7 @@ def collect(
                 "capacity_bytes": trial.capacity_bytes,
                 "recovered": trial.recovered,
                 "quality": _plain(trial.quality),
-                "channels": _plain(trial.channels),
+                "channels": _channels(trial.channels),
                 "findings": _plain(trial.findings),
                 "embed_ms": trial.embed_ms,
                 "extract_ms": trial.extract_ms,

@@ -55,6 +55,8 @@ def figures(rgb: np.ndarray) -> dict[str, Any]:
         # The rules only need the number of pixels from these.
         values["histogram"] = [sum(channel.histogram)]
         values["planes"] = []
+        for plane in values["weighted"]["planes"]:
+            plane["bands"] = []
         saved.append(values)
     return {
         "pixels": rgb.shape[0] * rgb.shape[1],
