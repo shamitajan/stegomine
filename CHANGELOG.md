@@ -1,5 +1,31 @@
 # Changelog
 
+## 1.2.0 (unreleased)
+
+Finds replaced bits in planes 0 to 5 instead of only the lowest bit, with fewer false alarms.
+
+### Analyze
+- **Replaced bits by plane:** weighted stego-image analysis estimates the share of replaced bits for
+  each channel in planes 0 to 5. A table in the Bit planes tab shows it, and a cell opens that plane
+- **Data stored in order:** finds the rows that hold data, from any starting row. The new tab "In order"
+  marks them
+- Chi-square and sample pairs raise an anomaly only when the new estimate agrees. Otherwise they give
+  mixed signals
+- Reports, the Playground and the API show the same new figures
+
+### Detection benchmark
+- `tools/benchmark` measures false alarms and found data on 3,423 public images, split into tuning,
+  validation and test sets. It replaces `tools/evaluate_detection.py`
+- On 1,412 test pictures, 3.5% raise a false alarm instead of 9.6%. With 10% of one bit plane filled,
+  at least 91% are found in planes 0 to 4. Digital artwork gives more false alarms than before (7.1%)
+- LSB matching, planes 6 and 7 and very small payloads are still missed
+
+### Compatibility
+- Exported experiments use format version 2. Files from 1.1.0 still open and repeat, but 1.1.0 cannot
+  read version 2
+- API fields were added, and none were changed or removed
+- Images and payloads are unchanged. Everything made with 1.0.0 or 1.1.0 still opens
+
 ## 1.1.0 (2026-12-29)
 
 Adds the Algorithm Playground. Images made with 1.0.0 still open. Images that use other bit planes
