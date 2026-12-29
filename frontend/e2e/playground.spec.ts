@@ -1,6 +1,6 @@
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test, type Page } from '@playwright/test'
-import { choose, cover, evidence, openOriginal, watchPage } from './helpers'
+import { choose, cover, evidence, openOriginal, saveDownload, watchPage } from './helpers'
 import { samplePng } from './png'
 
 watchPage()
@@ -268,4 +268,73 @@ test('an image that differs from the measured one is not opened', async ({ page 
   await evidence(page).getByRole('button', { name: 'Open as stego image' }).click()
   await expect(page.getByRole('alert')).toContainText('differs from the measured one')
   await expect(page.getByText('Open an image to examine')).toBeVisible()
+})
+
+const exportJson = (page: Page) =>
+  saveDownload(page, () => page.getByRole('button', { name: 'Save as JSON' }).click())
+const openResults = (page: Page, buffer: Buffer) =>
+  page.getByLabel('Open exported results').setInputFiles({ name: 'results.json', mimeType: 'application/json', buffer })
+
+test('an exported experiment is repeated with the same result', async ({ page }) => {
+  await openPlayground(page)
+  await page.getByRole('button', { name: 'Bit depth' }).click()
+  await run(page).click()
+  await finished(page)
+  await page.getByRole('button', { name: 'Export', exact: true }).click()
+  await expect(page.getByLabel('Include fingerprints')).toBeHidden()
+  const { name, data } = await exportJson(page)
+  expect(name).toBe('valley-experiment.json')
+  const html = await saveDownload(page, () => page.getByRole('button', { name: 'Save as HTML' }).click())
+  expect(html.name).toBe('valley-experiment.html')
+  expect(html.data.toString()).toContain('Algorithm Playground results')
+
+  await page.reload()
+  await choose(page, 'Playground')
+  await openResults(page, data)
+  await expect(page.getByText('Open the original image valley.png, 480 × 320.')).toBeVisible()
+  await expect(page.getByRole('button', { name: /^Edit [A-L] / })).toHaveCount(5)
+  expect(await violations(page)).toEqual([])
+  await page.getByLabel('Original image', { exact: true }).setInputFiles(cover)
+  await run(page).click()
+  await expect(page.getByText('Same result as the opened file')).toBeVisible()
+
+  // Another image gives other figures, and the list names them.
+  await openOriginal(page, { ...cover, name: 'other.png', buffer: samplePng(480, 321) })
+  await expect(page.getByText('The open image is another file than valley.png.')).toBeVisible()
+  await run(page).click()
+  await page.getByText(/^\d+ figures differ from the opened file$/).click()
+  await expect(page.getByText('Original: Image')).toBeVisible()
+  await expect(page.getByText(/Number 1 in the file: MSE, .* in the file and .* here/)).toBeVisible()
+  expect(await violations(page)).toEqual([])
+})
+
+test('a private message leaves no fingerprint in an export unless asked', async ({ page }) => {
+  await openPlayground(page)
+  await choose(page, 'Message')
+  await page.getByLabel('Message to hide').fill('Meet at the old mine.')
+  await run(page).click()
+  await finished(page)
+  await page.getByRole('button', { name: 'Export', exact: true }).click()
+  const plain = await exportJson(page)
+  await page.getByLabel('Include fingerprints').check()
+  const marked = await exportJson(page)
+  expect(JSON.parse(plain.data.toString()).payload.sha256).toBeNull()
+  expect(JSON.parse(marked.data.toString()).payload.sha256).toHaveLength(64)
+  for (const { data } of [plain, marked]) expect(data.toString()).not.toContain('old mine')
+
+  await openResults(page, plain.data)
+  await expect(page.getByText('Enter the same message above. It has 21 bytes.')).toBeVisible()
+  await run(page).click()
+  await expect(page.getByText('Same result as the opened file')).toBeVisible()
+  await page.getByLabel('Message to hide').fill('Meet at the new mine.')
+  await run(page).click()
+  await expect(page.getByText(/differs? from the opened file/)).toBeVisible()
+})
+
+test('a file that is not an experiment is refused and changes nothing', async ({ page }) => {
+  await openPlayground(page)
+  await openResults(page, Buffer.from('{"format": "something else"}'))
+  await expect(page.getByRole('alert')).toContainText('not an exported STEGOMINE experiment')
+  await expect(page.getByRole('button', { name: /^Edit [A-L] / })).toHaveCount(2)
+  await expect(run(page)).toBeEnabled()
 })

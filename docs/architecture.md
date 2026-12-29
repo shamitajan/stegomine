@@ -30,8 +30,11 @@ Browser (React)                    Python service on 127.0.0.1
 | `analysis/statistics.py` | Measurements only |
 | `analysis/findings.py` | What the measurements mean, with thresholds and wording |
 | `forensics/compare.py` | MSE, PSNR, SSIM and changed bits |
+| `forensics/html.py` | Escaped building blocks for HTML files |
 | `forensics/report.py` | HTML and JSON reports |
 | `experiments/payloads.py` | Repeatable test data |
+| `experiments/export.py` | Exported files as strict models, JSON and HTML |
+| `experiments/recipe.py` | Reads exported files and compares a repetition |
 | `experiments/runner.py` | Runs one configuration and keeps only its figures |
 | `api/` | Request checks, routes, response shapes and the in-memory image store |
 

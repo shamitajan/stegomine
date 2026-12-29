@@ -169,6 +169,25 @@ export interface Experiment {
   trials: Trial[]
 }
 
+export interface Difference {
+  /** Position in the file, or null for the original image and the payload. */
+  trial: number | null
+  figure: string
+  expected: string
+  found: string
+}
+
+/** What an exported file says about an experiment. */
+export interface Recipe {
+  created_at: string
+  tool_version: string
+  image: { filename: string; width: number; height: number; sha256: string; pixels_sha256: string }
+  payload: { kind: 'text' | 'file' | 'test_data'; size_bytes: number; seed: string | null; sha256: string | null }
+  trials: { settings: Settings; seed: string | null }[]
+  /** Null until a repetition is compared. */
+  differences: Difference[] | null
+}
+
 export interface Limits {
   version: string
   max_image_bytes: number
@@ -221,6 +240,12 @@ const json = (body: unknown, signal?: AbortSignal): RequestInit => ({
 })
 
 const postJson = <T>(path: string, body: unknown, signal?: AbortSignal) => request<T>(path, json(body, signal))
+
+async function download<T extends { format: ReportFormat }>(path: string, body: T) {
+  const response = await send(path, json(body))
+  const name = response.headers.get('content-disposition')?.split("filename*=UTF-8''")[1]
+  return { name: name ? decodeURIComponent(name) : `report.${body.format}`, blob: await response.blob() }
+}
 
 export interface HideRequest extends Omit<Settings, 'planes'> {
   payload: ContentPayload
@@ -314,11 +339,18 @@ export const api = {
   pixels: (id: string, left: number, top: number, size: number) =>
     request<PixelBlock>(`/images/${id}/pixels?left=${left}&top=${top}&size=${size}`),
 
-  async report(id: string, originalId: string | null, format: ReportFormat) {
-    const response = await send('/reports', json({ image_id: id, original_id: originalId, format }))
-    const name = response.headers.get('content-disposition')?.split("filename*=UTF-8''")[1]
-    return { name: name ? decodeURIComponent(name) : `report.${format}`, blob: await response.blob() }
+  readRecipe(file: Blob, experimentId: string | null) {
+    const form = new FormData()
+    form.append('file', file)
+    if (experimentId) form.append('experiment_id', experimentId)
+    return request<Recipe>('/experiments/recipe', { method: 'POST', body: form })
   },
+
+  exportExperiment: (id: string, format: ReportFormat, fingerprints: boolean) =>
+    download(`/experiments/${id}/export`, { format, fingerprints }),
+
+  report: (id: string, originalId: string | null, format: ReportFormat) =>
+    download('/reports', { image_id: id, original_id: originalId, format }),
 
   viewUrl: (id: string, channel: string, plane: number | null) =>
     `${BASE}/images/${id}/view?channel=${channel}${plane === null ? '' : `&plane=${plane}`}`,

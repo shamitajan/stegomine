@@ -6,6 +6,7 @@ import { Button, Field, inputClass, Problem, Section, Segmented } from '../ui/co
 import { bytes, count, describeSettings, percent } from '../ui/format'
 import type { Case } from '../workspace/useCase'
 import { configuration, keyOf, letter, MAX_PLANES, newSeed, SETS, type Configuration } from './configurations'
+import { RepeatPanel } from './RepeatPanel'
 import { useCapacities } from './useCapacities'
 import { draftBytes, type ExperimentState } from './useExperiment'
 
@@ -181,6 +182,8 @@ export function PlaygroundForm({
         </Field>
       </Section>
 
+      <RepeatPanel state={state} experiment={experiment} />
+
       <div className="sticky bottom-0 space-y-2 border-t border-line bg-panel px-4 py-3">
         {state.problem?.task === 'experiment' && <Problem>{state.problem.message}</Problem>}
         {running ? (
@@ -289,6 +292,11 @@ function ConfigurationItem({
               })}
             </div>
           </Field>
+          {item.seed && item.placement === 'scattered' && (
+            <p className="text-xs text-muted">
+              Uses its own seed from the opened file: <code className="font-mono">{item.seed}</code>
+            </p>
+          )}
           <Field label="Placement">
             <Segmented
               label={`Placement of ${name}`}

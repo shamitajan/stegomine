@@ -326,13 +326,18 @@ def create_report(store: Store, options: schemas.ReportIn) -> Response:
         original=(original.filename, original.image) if original else None,
         comparison=_comparison(original, suspect) if original else None,
     )
-    stem = suspect.filename.rsplit(".", 1)[0]
-    name = quote(safe_filename(f"{stem}-report.{options.format}"), safe="")
     with heavy:
         content = report.to_json(data) if options.format == "json" else report.to_html(data)
+    return attachment(content, suspect.filename, "report", options.format)
+
+
+def attachment(content: bytes, image_name: str, suffix: str, extension: str) -> Response:
+    """A download named after the image it describes."""
+    stem = image_name.rsplit(".", 1)[0]
+    name = quote(safe_filename(f"{stem}-{suffix}.{extension}"), safe="")
     return Response(
         content,
-        media_type="application/json" if options.format == "json" else "text/html",
+        media_type="application/json" if extension == "json" else "text/html",
         headers={"content-disposition": f"attachment; filename*=UTF-8''{name}"},
     )
 

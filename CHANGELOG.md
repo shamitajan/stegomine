@@ -8,6 +8,8 @@
 - Algorithm Playground: a fourth operation that tries one payload with up to 12 configurations and
   compares them with each other and with the original image, as a table, a chart and histograms
 - Any result can be opened as a stego image, with exactly the pixels that were measured
+- Experiments are exported as HTML or JSON. A JSON file can be opened again to repeat the experiment
+  and compare every figure except time. Hashes of private payloads are left out unless requested
 - Experiments in the local API: one payload, up to 12 configurations, and quality, statistics, time
   and recovery for each
 - The API and reports give MSE, PSNR and SSIM for each color channel

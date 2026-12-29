@@ -1,0 +1,71 @@
+"""Building blocks for standalone HTML files. Every value is escaped here."""
+
+from __future__ import annotations
+
+from html import escape
+from typing import Any
+
+LEVELS = {
+    "confirmed": "Confirmed",
+    "suspected": "Suspected hidden data",
+    "anomaly": "Statistical anomaly",
+    "mixed": "Mixed signals",
+    "ordinary": "Nothing unusual",
+    "no_result": "No result",
+}
+CHANNEL_NAMES = {"R": "Red", "G": "Green", "B": "Blue"}
+
+
+def table(headings: list[str], rows: list[list[Any]]) -> str:
+    head = "".join(f"<th>{escape(text)}</th>" for text in headings)
+    body = "".join(
+        "<tr>" + "".join(f"<td>{escape(str(cell))}</td>" for cell in row) + "</tr>" for row in rows
+    )
+    table = f"<table><thead><tr>{head}</tr></thead><tbody>{body}</tbody></table>"
+    return f'<div class="scroll">{table}</div>'
+
+
+def definitions(rows: list[tuple[str, Any]]) -> str:
+    items = "".join(f"<dt>{escape(k)}</dt><dd>{escape(str(v))}</dd>" for k, v in rows)
+    return f"<dl>{items}</dl>"
+
+
+def percent(value: float | None, digits: int = 1) -> str:
+    return "No result" if value is None else f"{value * 100:.{digits}f}%"
+
+
+STYLE = """
+:root{color-scheme:light}*{box-sizing:border-box}
+body{margin:0 auto;padding:40px 24px;max-width:900px;color:#1a1d1f;background:#fff;
+font:14px/1.5 system-ui,sans-serif}
+h1{font-size:26px;margin:0}h2{font-size:18px;margin:36px 0 10px}
+h3{font-size:14px;margin:20px 0 6px}.finding h3{margin:0}
+.sub,figcaption,dt{color:#555c62}.notice{border:1px solid #b98425;background:#fdf6e8;
+padding:12px 16px;border-radius:4px;margin:20px 0}
+dl{display:grid;grid-template-columns:200px minmax(0,1fr);gap:4px 16px;margin:0}
+dd{margin:0;overflow-wrap:anywhere}
+.finding{border-top:1px solid #dcdfe1;padding:12px 0;break-inside:avoid}.finding p{margin:4px 0}
+.level{float:right;border:1px solid #8a8f94;border-radius:4px;padding:1px 8px;margin-left:12px}
+.confirmed,.suspected,.anomaly{background:#8a5a00;border-color:#8a5a00;color:#fff}
+.scroll{overflow-x:auto}table{border-collapse:collapse;width:100%}
+th,td{text-align:left;padding:5px 12px 5px 0;border-bottom:1px solid #dcdfe1;vertical-align:top;
+overflow-wrap:anywhere}th{font-weight:600}
+.row{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:20px}
+figure{margin:12px 0;break-inside:avoid}figure img,figure svg{width:100%;height:auto;display:block}
+figure img{border:1px solid #dcdfe1}svg text{font-size:11px;fill:#555c62}
+figure svg.key{display:inline-block;width:28px;height:8px;margin:0 5px 0 10px}
+@media(max-width:560px){dl{grid-template-columns:1fr}dd{margin-bottom:6px}}
+"""
+
+
+def page(title: str, sections: list[str]) -> bytes:
+    """A document that loads nothing and runs no scripts."""
+    policy = "default-src 'none'; img-src data:; style-src 'unsafe-inline'"
+    text = (
+        '<!doctype html><html lang="en"><head><meta charset="utf-8">'
+        f'<meta http-equiv="Content-Security-Policy" content="{policy}">'
+        '<meta name="viewport" content="width=device-width, initial-scale=1">'
+        f"<title>{escape(title)}</title><style>{STYLE}</style></head>"
+        f"<body>{''.join(sections)}</body></html>"
+    )
+    return text.encode("utf-8")

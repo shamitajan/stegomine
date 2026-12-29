@@ -4,7 +4,7 @@ import { saveBlob } from '../ui/save'
 
 export type Slot = 'original' | 'suspect'
 export type Operation = 'hide' | 'extract' | 'analyze' | 'playground'
-export type Task = 'upload-original' | 'upload-suspect' | 'hide' | 'extract' | 'analyze' | 'report' | 'experiment' | 'open-result'
+export type Task = 'upload-original' | 'upload-suspect' | 'hide' | 'extract' | 'analyze' | 'report' | 'experiment' | 'open-result' | 'export' | 'recipe'
 
 export interface Evidence {
   image: ImageInfo
@@ -121,14 +121,20 @@ export function useCase() {
     [images, run],
   )
 
-  const report = useCallback(
-    (id: string, originalId: string | null, format: ReportFormat) =>
-      run('report', async () => {
-        const { name, blob } = await api.report(id, originalId, format)
+  const save = useCallback(
+    (task: 'report' | 'export', make: () => Promise<{ name: string; blob: Blob }>) =>
+      run(task, async () => {
+        const { name, blob } = await make()
         saveBlob(blob, name)
-        setNotice(`Report ${name} is ready.`)
+        setNotice(`${task === 'report' ? 'Report' : 'Export'} ${name} is ready.`)
       }),
     [run],
+  )
+
+  const report = useCallback(
+    (id: string, originalId: string | null, format: ReportFormat) =>
+      save('report', () => api.report(id, originalId, format)),
+    [save],
   )
 
   /** Forget an image that was removed from the session. */
@@ -143,7 +149,7 @@ export function useCase() {
 
   return {
     limits, notice, dismissNotice: useCallback(() => setNotice(null), []), images, active, setActive, recovered, task, problem,
-    upload, open, close: (slot: Slot) => place(slot, null), hide, extract, analyze, report, forget, run, openResult,
+    upload, open, close: (slot: Slot) => place(slot, null), hide, extract, analyze, report, save, forget, run, openResult,
   }
 }
 

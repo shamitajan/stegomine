@@ -3,6 +3,8 @@ import type { Settings } from '../api/client'
 /** `bits` always equals the number of planes, so a configuration can be described like any settings. */
 export interface Configuration extends Settings {
   id: number
+  /** Only for a configuration from a file whose seed differs from the shared one. */
+  seed?: string
 }
 
 export const MAX_PLANES = 4
@@ -27,7 +29,8 @@ export const SETS: { name: string; make: () => Configuration[] }[] = [
   },
 ]
 
-export const keyOf = ({ channels, planes, placement }: Settings) => `${channels} ${planes.join('')} ${placement}`
+export const keyOf = ({ channels, planes, placement, seed = '' }: Settings & { seed?: string }) =>
+  `${channels} ${planes.join('')} ${placement} ${placement === 'scattered' ? seed : ''}`
 
 /** The name of a row: A, B, C and so on. */
 export const letter = (index: number) => String.fromCharCode(65 + index)

@@ -1,10 +1,11 @@
-import { ChevronDown, ChevronUp, LoaderCircle } from 'lucide-react'
+import { ChevronDown, ChevronUp, CircleCheck, LoaderCircle } from 'lucide-react'
 import { lazy, Suspense, useState } from 'react'
-import type { Finding } from '../api/client'
-import { Segmented } from '../ui/controls'
+import type { Finding, ReportFormat } from '../api/client'
+import { Button, Segmented } from '../ui/controls'
 import { describeSettings, percent } from '../ui/format'
 import { letter } from './configurations'
 import { outcome, TESTS } from './findings'
+import { ExportPanel } from './ExportPanel'
 import type { Row, Run } from './useExperiment'
 
 // The chart library is large and not needed for the table.
@@ -19,11 +20,15 @@ export function ResultsPanel({
   run,
   changed,
   onSelect,
+  onSave,
 }: {
   run: Run
   changed: boolean
   onSelect: (index: number) => void
+  onSave: (format: ReportFormat, fingerprints: boolean) => void
 }) {
+  const [exporting, setExporting] = useState(false)
+  const finished = run.experiment !== null && run.rows.some((row) => row.status === 'done')
   const [tab, setTab] = useState<Tab>('table')
   const row = run.selected === null ? undefined : run.rows[run.selected]
   const [open, setOpen] = useState(true)
@@ -50,6 +55,9 @@ export function ResultsPanel({
             }}
           />
         </div>
+        <Button aria-expanded={exporting} disabled={!finished || run.running} onClick={() => setExporting(!exporting)}>
+          Export
+        </Button>
         <button
           type="button"
           aria-expanded={open}
@@ -60,6 +68,8 @@ export function ResultsPanel({
           <Toggle aria-hidden className="size-4" />
         </button>
       </div>
+      {exporting && finished && <ExportPanel run={run} onSave={onSave} />}
+      {run.differences && <Repetition run={run} />}
       {open && (
         <div className="h-72 overflow-auto pb-2 [@media(max-height:800px)]:h-56 [@media(max-height:650px)]:h-40">
           {tab === 'table' && (
@@ -80,6 +90,36 @@ export function ResultsPanel({
         </div>
       )}
     </section>
+  )
+}
+
+function Repetition({ run }: { run: Run }) {
+  const { differences } = run
+  if (!differences) return null
+  if (!differences.length)
+    return (
+      <p role="status" className="flex items-center gap-1.5 border-t border-line px-3 py-1.5 text-good">
+        <CircleCheck aria-hidden className="size-4" />
+        Same result as the opened file
+      </p>
+    )
+  return (
+    <details className="border-t border-line px-3 py-1.5">
+      <summary className="text-ore">
+        <span role="status">
+          {differences.length === 1 ? '1 figure differs' : `${differences.length} figures differ`} from the opened file
+        </span>
+      </summary>
+      <ul tabIndex={0} aria-label="Differences" className="max-h-28 overflow-y-auto pt-1">
+        {differences.map(({ trial, figure, expected, found }, index) => (
+          <li key={index}>
+            <span className="text-muted">{trial === null ? 'Original: ' : `Number ${trial} in the file: `}</span>
+            {figure}
+            {expected && `, ${expected} in the file and ${found} here`}
+          </li>
+        ))}
+      </ul>
+    </details>
   )
 }
 

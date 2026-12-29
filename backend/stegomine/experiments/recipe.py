@@ -1,0 +1,195 @@
+"""Read an exported experiment and compare a repetition with it. The file is untrusted."""
+
+from __future__ import annotations
+
+import math
+from collections.abc import Iterator
+from dataclasses import dataclass
+from typing import Any
+
+from pydantic import BaseModel, ValidationError
+
+from .. import config
+from ..core.filenames import safe_filename
+from ..errors import StegomineError
+from ..stego.engine import EmbedSettings
+from .export import FORMAT, FORMAT_VERSION, ExportedExperiment
+
+# Other processors and library versions may round the last digits differently.
+TOLERANCE = 1e-9
+WIDER_TOLERANCE = 1e-6
+
+
+class _Envelope(BaseModel):
+    format: Any = None
+    format_version: Any = None
+
+
+@dataclass(frozen=True)
+class Difference:
+    trial: int | None
+    figure: str
+    expected: str
+    found: str
+
+
+def _invalid(message: str = "This is not a complete STEGOMINE experiment file.") -> StegomineError:
+    return StegomineError("invalid_recipe", message, 422)
+
+
+def parse(content: bytes) -> ExportedExperiment:
+    if len(content) > config.MAX_RECIPE_BYTES:
+        raise StegomineError(
+            "recipe_too_large",
+            "The experiment file is too large.",
+            413,
+            limit_bytes=config.MAX_RECIPE_BYTES,
+        )
+    try:
+        envelope = _Envelope.model_validate_json(content)
+        if envelope.format != FORMAT:
+            raise _invalid("This file is not an exported STEGOMINE experiment.")
+        # In Python, true equals 1.
+        if envelope.format_version is True or envelope.format_version != FORMAT_VERSION:
+            raise _invalid("This experiment was exported by a different version of STEGOMINE.")
+        data = ExportedExperiment.model_validate_json(content)
+    except ValidationError:
+        # The details would repeat parts of the file, which may be private.
+        raise _invalid() from None
+    _check(data)
+    image = data.image.model_copy(update={"filename": safe_filename(data.image.filename)})
+    return data.model_copy(update={"image": image})
+
+
+def _check(data: ExportedExperiment) -> None:
+    """Rules between fields, which a type cannot express."""
+    if (data.payload.kind == "test_data") != (data.payload.seed is not None):
+        raise _invalid()
+    for number, trial in enumerate(data.trials, 1):
+        chosen = trial.settings
+        scattered = chosen.placement == "scattered"
+        try:
+            settings = EmbedSettings(
+                chosen.channels, scattered=scattered, planes=tuple(chosen.planes)
+            )
+        except StegomineError:
+            raise _invalid() from None
+        if (
+            trial.number != number
+            or list(settings.planes) != chosen.planes
+            or settings.bits != chosen.bits
+            or scattered != (trial.seed is not None)
+            or set(trial.quality.channels) != set("RGB")
+            or set(trial.quality.changed_bits) != set("RGB")
+        ):
+            raise _invalid()
+
+
+def _same(first: Any, second: Any, tolerance: float) -> bool:
+    if isinstance(first, dict):
+        return first.keys() == second.keys() and all(
+            _same(first[key], second[key], tolerance) for key in first
+        )
+    if isinstance(first, list):
+        return len(first) == len(second) and all(
+            _same(a, b, tolerance) for a, b in zip(first, second, strict=True)
+        )
+    if isinstance(first, float) and isinstance(second, float):
+        return math.isclose(first, second, rel_tol=tolerance, abs_tol=tolerance)
+    return first == second
+
+
+def _text(value: Any) -> str:
+    if value is None:
+        return "None"
+    if isinstance(value, bool):
+        return "Yes" if value else "No"
+    return f"{value:,}" if isinstance(value, int) else f"{value:.9g}"
+
+
+def _scalars(expected: dict, found: dict, names: dict[str, tuple[str, float]]) -> Iterator[tuple]:
+    for key, (name, tolerance) in names.items():
+        if not _same(expected[key], found[key], tolerance):
+            yield name, _text(expected[key]), _text(found[key])
+
+
+def _statistics(expected: dict, found: dict) -> Iterator[tuple]:
+    """Compare the measurements of an image. Groups are named once, without every value."""
+    groups = {
+        "Histograms": ("histogram", "minimum", "maximum", "distinct_values"),
+        "Entropy, mean and bit statistics": ("mean", "deviation", "entropy", "planes"),
+        "Chi-square values": ("chi_square",),
+        "Sample pair estimates": ("sample_pair_estimate", "plane_pair_estimates"),
+    }
+    for name, keys in groups.items():
+        tolerance = WIDER_TOLERANCE if name == "Chi-square values" else TOLERANCE
+        if not all(
+            _same(a[key], b[key], tolerance)
+            for a, b in zip(expected["channels"], found["channels"], strict=True)
+            for key in keys
+        ):
+            yield name, "", ""
+    levels = [
+        [(item["id"], item["level"]) for item in side["findings"]] for side in (expected, found)
+    ]
+    if levels[0] != levels[1]:
+        yield "Test results", "", ""
+
+
+def _trial(expected: dict, found: dict) -> Iterator[tuple]:
+    # Times depend on the computer and are never compared.
+    if None not in (expected["pixels_sha256"], found["pixels_sha256"]):
+        if expected["pixels_sha256"] != found["pixels_sha256"]:
+            yield "Pixels of the result", "", ""
+    yield from _scalars(
+        expected, found, {"recovered": ("Recovered", 0), "capacity_bytes": ("Capacity", 0)}
+    )
+    first, second = expected["quality"], found["quality"]
+    yield from _scalars(
+        first,
+        second,
+        {
+            "mse": ("MSE", 0),
+            "psnr": ("PSNR", TOLERANCE),
+            "ssim": ("SSIM", WIDER_TOLERANCE),
+            "changed_pixels": ("Changed pixels", 0),
+            "changed_samples": ("Changed values", 0),
+            "total_pixels": ("Pixels", 0),
+            "max_difference": ("Largest difference", 0),
+        },
+    )
+    for name, key in (
+        ("Changed area", "changed_region"),
+        ("Changes by bit", "changed_bits"),
+        ("Quality by channel", "channels"),
+    ):
+        if not _same(first[key], second[key], WIDER_TOLERANCE if key == "channels" else 0):
+            yield name, "", ""
+    yield from _statistics(expected, found)
+
+
+def differences(saved: ExportedExperiment, repeated: ExportedExperiment) -> list[Difference]:
+    """Every figure that is not the same. `repeated` must include its fingerprints."""
+    old, new = saved.model_dump(), repeated.model_dump()
+    result = []
+    # The same pixels in another PNG file are the same image for an experiment.
+    if old["image"]["pixels_sha256"] != new["image"]["pixels_sha256"]:
+        result.append(Difference(None, "Image", "", ""))
+    first, second = old["payload"], new["payload"]
+    if any(first[key] != second[key] for key in ("kind", "size_bytes", "seed")) or first[
+        "sha256"
+    ] not in (None, second["sha256"]):
+        result.append(Difference(None, "Payload", "", ""))
+    result += [Difference(None, *item) for item in _statistics(old["original"], new["original"])]
+
+    def key(trial: dict) -> tuple:
+        return (*(str(value) for value in trial["settings"].values()), trial["seed"])
+
+    done = {key(trial): trial for trial in new["trials"]}
+    for trial in old["trials"]:
+        match = done.get(key(trial))
+        if match is None:
+            result.append(Difference(trial["number"], "Not repeated", "", ""))
+        else:
+            result += [Difference(trial["number"], *item) for item in _trial(trial, match)]
+    return result

@@ -6,11 +6,13 @@ import hashlib
 import secrets
 from typing import Annotated
 
-from fastapi import APIRouter, File, Form, UploadFile
+from fastapi import APIRouter, File, Form, Response, UploadFile
 
+from .. import config
 from ..analysis.findings import statistical_findings
+from ..core.image import pixel_hash
 from ..errors import StegomineError
-from ..experiments import runner
+from ..experiments import export, recipe, runner
 from ..stego.container import SEED_BYTES, Payload, PayloadType
 from . import schemas
 from .routes import (
@@ -19,6 +21,7 @@ from .routes import (
     Store,
     TestDataSize,
     analysis_of,
+    attachment,
     embed_settings,
     heavy,
     read_payload,
@@ -55,6 +58,7 @@ def start(
         image_id=source.id,
         filename=source.filename,
         image_sha256=source.image.sha256,
+        pixels_sha256=pixel_hash(source.image.rgb),
         width=source.image.width,
         height=source.image.height,
         payload=PayloadRecord(
@@ -106,6 +110,43 @@ def run_trial(
     with heavy:
         trial = runner.run(source.image.rgb, payload, settings, chosen)
     return schemas.TrialOut.of(experiments.add_trial(experiment, trial), trial)
+
+
+@router.post("/recipe")
+def read_recipe(
+    experiments: Experiments,
+    file: Annotated[UploadFile, File()],
+    experiment_id: Annotated[str | None, Form(max_length=64)] = None,
+) -> schemas.RecipeOut:
+    """Check an exported file, and compare it with an experiment when one is given."""
+    saved = recipe.parse(file.file.read(config.MAX_RECIPE_BYTES + 1))
+    differences = None
+    if experiment_id is not None:
+        repeated = export.collect(experiments.get(experiment_id), fingerprints=True)
+        differences = recipe.differences(saved, repeated)
+    return schemas.RecipeOut(
+        created_at=saved.created_at,
+        tool_version=saved.tool_version,
+        image=saved.image,
+        payload=saved.payload,
+        trials=[
+            schemas.RecipeTrialOut(settings=trial.settings.model_dump(), seed=trial.seed)
+            for trial in saved.trials
+        ],
+        differences=differences,
+    )
+
+
+@router.post("/{experiment_id}/export")
+def export_experiment(
+    experiments: Experiments, experiment_id: str, options: schemas.ExportIn
+) -> Response:
+    experiment = experiments.get(experiment_id)
+    if not experiment.trials:
+        raise StegomineError("nothing_to_export", "Run at least one configuration first.", 422)
+    data = export.collect(experiment, fingerprints=options.fingerprints)
+    content = export.to_json(data) if options.format == "json" else export.to_html(data)
+    return attachment(content, experiment.filename, "experiment", options.format)
 
 
 @router.get("/{experiment_id}")

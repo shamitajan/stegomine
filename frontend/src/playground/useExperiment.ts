@@ -1,8 +1,8 @@
 import { useCallback, useRef, useState } from 'react'
-import { api, ApiError, type ContentPayload, type Experiment, type TestPayload, type Trial } from '../api/client'
+import { api, ApiError, type ContentPayload, type Difference, type Experiment, type Recipe, type ReportFormat, type TestPayload, type Trial } from '../api/client'
 import { payloadBytes } from '../controls/useCapacity'
 import type { Case } from '../workspace/useCase'
-import { keyOf, letter, newSeed, SETS, type Configuration } from './configurations'
+import { configuration as makeConfiguration, keyOf, letter, newSeed, SETS, type Configuration } from './configurations'
 
 export interface PlaygroundDraft {
   kind: 'test_data' | 'text' | 'file'
@@ -30,9 +30,17 @@ export interface Run {
   experiment: Experiment | null
   rows: Row[]
   selected: number | null
+  /** Figures that differ from the opened file, or null when there is nothing to compare. */
+  differences: Difference[] | null
 }
 
 export type DoneRow = Extract<Row, { status: 'done' }> & { index: number }
+
+/** An exported experiment that the next run repeats. */
+export interface OpenedRecipe {
+  file: File
+  details: Recipe
+}
 
 export const draftBytes = (draft: PlaygroundDraft) =>
   draft.kind === 'test_data' ? Number(draft.size) : payloadBytes(draft)
@@ -57,6 +65,7 @@ export function useExperiment(state: Case) {
     kind: 'test_data', size: '5000', text: '', file: null, seed: newSeed(), configurations: SETS[0]!.make(),
   }))
   const [latest, setLatest] = useState<Run | null>(null)
+  const [recipe, setRecipe] = useState<OpenedRecipe | null>(null)
   const abort = useRef<AbortController | null>(null)
   const lastOpened = useRef<string | null>(null)
   // Results belong to one image and disappear with it.
@@ -85,6 +94,7 @@ export function useExperiment(state: Case) {
     if (previous) api.removeExperiment(previous.id).catch(() => {}) // It expires on its own.
     setLatest({
       imageId, running: true, inputs: inputsOf(draft), seed, payload, experiment: null, selected: null,
+      differences: null,
       rows: configurations.map((configuration) => ({ configuration, status: 'waiting' })),
     })
     return state.run('experiment', async () => {
@@ -94,13 +104,17 @@ export function useExperiment(state: Case) {
         for (const [index, configuration] of configurations.entries()) {
           setRow(index, { configuration, status: 'running' })
           try {
-            const trial = await api.runTrial(experiment.id, configuration, seed, payload, signal)
+            const trial = await api.runTrial(experiment.id, configuration, configuration.seed ?? seed, payload, signal)
             setRow(index, { configuration, status: 'done', trial })
           } catch (error) {
             // Only this row is affected when its settings hold too little.
             if (!(error instanceof ApiError && error.code === 'capacity_exceeded')) throw error
             setRow(index, { configuration, status: 'skipped', message: 'Too large' })
           }
+        }
+        if (recipe) {
+          const { differences } = await api.readRecipe(recipe.file, experiment.id)
+          update((current) => ({ ...current, differences }))
         }
       } catch (error) {
         if (!signal.aborted) throw error
@@ -117,6 +131,24 @@ export function useExperiment(state: Case) {
       }
     })
   }
+
+  /** Fill in the settings of an exported experiment. A message or file has to be chosen again. */
+  const openRecipe = (file: File) =>
+    state.run('recipe', async () => {
+      const details = await api.readRecipe(file, null)
+      const { payload, trials } = details
+      const seed = payload.seed ?? trials.find((trial) => trial.seed)?.seed ?? draft.seed
+      setRecipe({ file, details })
+      change({
+        kind: payload.kind,
+        ...(payload.kind === 'test_data' ? { size: String(payload.size_bytes) } : {}),
+        seed,
+        configurations: trials.map(({ settings, seed: own }) => ({
+          ...makeConfiguration(settings.channels, settings.planes, settings.placement),
+          ...(own && own !== seed ? { seed: own } : {}),
+        })),
+      })
+    })
 
   const suspect = state.images.suspect?.image
   /** The row whose image is open in the viewer. */
@@ -145,6 +177,11 @@ export function useExperiment(state: Case) {
     change,
     run,
     open,
+    recipe,
+    openRecipe,
+    closeRecipe: () => setRecipe(null),
+    save: (format: ReportFormat, fingerprints: boolean) =>
+      state.save('export', () => api.exportExperiment(run!.experiment!.id, format, fingerprints)),
     opened: opened < 0 ? null : opened,
     start,
     stop: () => abort.current?.abort(),

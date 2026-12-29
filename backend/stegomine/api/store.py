@@ -127,6 +127,7 @@ class Experiment:
     image_id: str
     filename: str
     image_sha256: str
+    pixels_sha256: str
     width: int
     height: int
     payload: PayloadRecord

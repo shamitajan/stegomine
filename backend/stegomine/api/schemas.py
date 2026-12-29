@@ -9,6 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from ..analysis.analyze import Analysis
 from ..analysis.findings import NOTICE, Level
+from ..experiments import export as exports
 from ..experiments.runner import Trial
 from ..forensics.compare import Comparison
 from ..stego.container import Header
@@ -345,6 +346,38 @@ class ExperimentOut(BaseModel):
             findings=[FindingOut.model_validate(finding) for finding in item.findings],
             trials=[TrialOut.of(i, trial) for i, trial in enumerate(item.trials, 1)],
         )
+
+
+class ExportIn(BaseModel):
+    format: Literal["html", "json"] = "html"
+    fingerprints: bool = Field(
+        default=False, description="Include hashes of a message or file and of its images."
+    )
+
+
+class RecipeOut(BaseModel):
+    """What is needed to repeat an exported experiment, and how a repetition compares."""
+
+    created_at: datetime
+    tool_version: str
+    image: exports.ExportedImage
+    payload: exports.ExportedPayload
+    trials: list[RecipeTrialOut]
+    differences: list[DifferenceOut] | None = Field(
+        description="Null when no experiment was given. Empty when every figure is the same."
+    )
+
+
+class RecipeTrialOut(BaseModel):
+    settings: SettingsOut
+    seed: str | None
+
+
+class DifferenceOut(Out):
+    trial: int | None = Field(description="Position in the file, or null for the original image.")
+    figure: str
+    expected: str
+    found: str
 
 
 class CompareIn(BaseModel):

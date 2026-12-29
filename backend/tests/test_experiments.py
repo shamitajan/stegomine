@@ -249,6 +249,7 @@ def test_expiry():
         "image_id": "a",
         "filename": "a.png",
         "image_sha256": "",
+        "pixels_sha256": "",
         "width": 1,
         "height": 1,
         "payload": PayloadRecord("text", 1, ""),

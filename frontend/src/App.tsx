@@ -155,10 +155,15 @@ export function App() {
             </Suspense>
           )}
           {operation === 'playground' && experiment.run && (
-            <ResultsPanel run={experiment.run} changed={experiment.changed} onSelect={(index) => {
-              experiment.select(index)
-              setDrawer('evidence')
-            }} />
+            <ResultsPanel
+              run={experiment.run}
+              changed={experiment.changed}
+              onSelect={(index) => {
+                experiment.select(index)
+                setDrawer('evidence')
+              }}
+              onSave={(format, fingerprints) => void experiment.save(format, fingerprints)}
+            />
           )}
         </div>
 

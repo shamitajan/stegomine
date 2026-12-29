@@ -20,17 +20,9 @@ from ..core import views
 from ..core.image import LoadedImage
 from ..stego.engine import EmbedSettings
 from .compare import Comparison
+from .html import CHANNEL_NAMES, LEVELS, definitions, page, percent, table
 
-LEVELS = {
-    "confirmed": "Confirmed",
-    "suspected": "Suspected hidden data",
-    "anomaly": "Statistical anomaly",
-    "mixed": "Mixed signals",
-    "ordinary": "Nothing unusual",
-    "no_result": "No result",
-}
 CHANGES_CAPTION = "Changed pixels. In a reduced picture, a mark means any change in its area"
-CHANNEL_NAMES = {"R": "Red", "G": "Green", "B": "Blue"}
 CHANNEL_STYLES = {"R": ("#b3372e", ""), "G": ("#23713f", "7 4"), "B": ("#2b5cc4", "2 4")}
 METHODS = [
     "Shannon entropy of pixel values and of packed bit planes.",
@@ -144,24 +136,6 @@ def _picture(caption: str, pixels: np.ndarray) -> str:
     )
 
 
-def _table(headings: list[str], rows: list[list[Any]]) -> str:
-    head = "".join(f"<th>{escape(text)}</th>" for text in headings)
-    body = "".join(
-        "<tr>" + "".join(f"<td>{escape(str(cell))}</td>" for cell in row) + "</tr>" for row in rows
-    )
-    table = f"<table><thead><tr>{head}</tr></thead><tbody>{body}</tbody></table>"
-    return f'<div class="scroll">{table}</div>'
-
-
-def _facts(rows: list[tuple[str, Any]]) -> str:
-    items = "".join(f"<dt>{escape(k)}</dt><dd>{escape(str(v))}</dd>" for k, v in rows)
-    return f"<dl>{items}</dl>"
-
-
-def _percent(value: float | None, digits: int = 1) -> str:
-    return "No result" if value is None else f"{value * 100:.{digits}f}%"
-
-
 def _histogram(channel: dict[str, Any]) -> str:
     counts, top = channel["histogram"], max(channel["histogram"])
     points = " ".join(f"{i},{100 - 96 * count / top:.1f}" for i, count in enumerate(counts))
@@ -202,30 +176,6 @@ def _chi_chart(channels: list[dict[str, Any]]) -> str:
     )
 
 
-STYLE = """
-:root{color-scheme:light}*{box-sizing:border-box}
-body{margin:0 auto;padding:40px 24px;max-width:900px;color:#1a1d1f;background:#fff;
-font:14px/1.5 system-ui,sans-serif}
-h1{font-size:26px;margin:0}h2{font-size:18px;margin:36px 0 10px}
-h3{font-size:14px;margin:20px 0 6px}.finding h3{margin:0}
-.sub,figcaption,dt{color:#555c62}.notice{border:1px solid #b98425;background:#fdf6e8;
-padding:12px 16px;border-radius:4px;margin:20px 0}
-dl{display:grid;grid-template-columns:200px minmax(0,1fr);gap:4px 16px;margin:0}
-dd{margin:0;overflow-wrap:anywhere}
-.finding{border-top:1px solid #dcdfe1;padding:12px 0;break-inside:avoid}.finding p{margin:4px 0}
-.level{float:right;border:1px solid #8a8f94;border-radius:4px;padding:1px 8px;margin-left:12px}
-.confirmed,.suspected,.anomaly{background:#8a5a00;border-color:#8a5a00;color:#fff}
-.scroll{overflow-x:auto}table{border-collapse:collapse;width:100%}
-th,td{text-align:left;padding:5px 12px 5px 0;border-bottom:1px solid #dcdfe1;vertical-align:top;
-overflow-wrap:anywhere}th{font-weight:600}
-.row{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:20px}
-figure{margin:12px 0;break-inside:avoid}figure img,figure svg{width:100%;height:auto;display:block}
-figure img{border:1px solid #dcdfe1}svg text{font-size:11px;fill:#555c62}
-figure svg.key{display:inline-block;width:28px;height:8px;margin:0 5px 0 10px}
-@media(max-width:560px){dl{grid-template-columns:1fr}dd{margin-bottom:6px}}
-"""
-
-
 def to_html(data: ReportData) -> bytes:
     facts = data.facts
     image, metadata, channels = facts["image"], facts["metadata"], facts["channels"]
@@ -247,12 +197,12 @@ def to_html(data: ReportData) -> bytes:
         "<h2>Images</h2><div class='row'>",
         *(_picture(caption, pixels) for caption, pixels in data.pictures),
         "</div><h2>Image properties</h2>",
-        _facts(_property_rows(image)),
+        definitions(_property_rows(image)),
     ]
     if facts["payloads"]:
         sections += [
             "<h2>STEGOMINE payloads</h2>",
-            _table(
+            table(
                 ["Type", "Encrypted", "Stored bytes", "Channels", "Bit planes", "Placement"],
                 [
                     [
@@ -273,7 +223,7 @@ def to_html(data: ReportData) -> bytes:
         "<h2>Color channels</h2><div class='row'>",
         *(_histogram(channel) for channel in channels),
         "</div>",
-        _table(
+        table(
             ["Channel", "Mean", "Deviation", "Range", "Distinct values", "Entropy (max 8)"],
             [
                 [
@@ -288,7 +238,7 @@ def to_html(data: ReportData) -> bytes:
             ],
         ),
         "<h2>Lowest bits</h2>",
-        _table(
+        table(
             [
                 "Channel",
                 "Bits set to 1",
@@ -299,17 +249,17 @@ def to_html(data: ReportData) -> bytes:
             [
                 [
                     CHANNEL_NAMES[item["channel"]],
-                    _percent(item["planes"][0]["ones"], 2),
-                    _percent(item["planes"][0]["transitions"], 2),
+                    percent(item["planes"][0]["ones"], 2),
+                    percent(item["planes"][0]["transitions"], 2),
                     f"{item['planes'][0]['entropy']:.3f}",
-                    _percent(item["sample_pair_estimate"]),
+                    percent(item["sample_pair_estimate"]),
                 ]
                 for item in channels
             ],
         ),
         _chi_chart(channels),
         "<h2>File contents</h2>",
-        _table(
+        table(
             ["Section", "Purpose", "Count", "Bytes"],
             [
                 [
@@ -325,7 +275,7 @@ def to_html(data: ReportData) -> bytes:
     if metadata["entries"]:
         sections += [
             "<h3>Metadata</h3>",
-            _table(
+            table(
                 ["Section", "Name", "Value"],
                 [
                     [
@@ -343,7 +293,7 @@ def to_html(data: ReportData) -> bytes:
         extra = metadata["trailing"]
         sections += [
             "<h3>Data after the image</h3>",
-            _facts(
+            definitions(
                 [
                     ("Size", f"{extra['length']:,} bytes"),
                     ("Recognized as", extra["recognized_as"] or "Unknown"),
@@ -353,15 +303,7 @@ def to_html(data: ReportData) -> bytes:
         ]
     methods = "".join(f"<li>{escape(text)}</li>" for text in facts["methods"])
     sections.append(f"<h2>Methods</h2><ul>{methods}</ul>")
-    policy = "default-src 'none'; img-src data:; style-src 'unsafe-inline'"
-    page = (
-        '<!doctype html><html lang="en"><head><meta charset="utf-8">'
-        f'<meta http-equiv="Content-Security-Policy" content="{policy}">'
-        '<meta name="viewport" content="width=device-width, initial-scale=1">'
-        f"<title>Forensic report: {escape(image['filename'])}</title><style>{STYLE}</style></head>"
-        f"<body>{''.join(sections)}</body></html>"
-    )
-    return page.encode("utf-8")
+    return page(f"Forensic report: {image['filename']}", sections)
 
 
 def _property_rows(image: dict[str, Any]) -> list[tuple[str, Any]]:
@@ -393,12 +335,12 @@ def _comparison_section(data: dict[str, Any]) -> list[str]:
     share = data["changed_pixels"] / data["total_pixels"]
     return [
         "<h2>Comparison with the original</h2>",
-        _facts(
+        definitions(
             [
                 ("Original file", data["original"]["filename"]),
                 ("Original SHA-256", data["original"]["sha256"]),
                 ("Result", "Identical pixels" if data["identical"] else "The pixels differ"),
-                ("Changed pixels", f"{data['changed_pixels']:,} ({_percent(share, 2)})"),
+                ("Changed pixels", f"{data['changed_pixels']:,} ({percent(share, 2)})"),
                 ("Changed area", where),
                 ("Largest difference", f"{data['max_difference']} of 255"),
                 ("MSE", f"{data['mse']:.6g}"),
@@ -407,7 +349,7 @@ def _comparison_section(data: dict[str, Any]) -> list[str]:
             ]
         ),
         "<h3>Quality by channel</h3>",
-        _table(
+        table(
             ["Channel", "MSE", "PSNR", "SSIM"],
             [
                 [
@@ -420,7 +362,7 @@ def _comparison_section(data: dict[str, Any]) -> list[str]:
             ],
         ),
         "<h3>Changed pixels by bit</h3>",
-        _table(
+        table(
             ["Channel", *(f"Bit {bit}" for bit in range(8))],
             [
                 [CHANNEL_NAMES[name], *(f"{count:,}" for count in counts)]

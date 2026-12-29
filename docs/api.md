@@ -21,6 +21,8 @@ Errors have one shape: `{"error": {"code", "message", "details"}}`.
 | `POST /experiments` | Start an experiment on an open image. Returns statistics of the original |
 | `POST /experiments/{id}/trials` | Run one configuration and return its figures |
 | `GET /experiments/{id}`, `DELETE /experiments/{id}` | Read or remove the figures |
+| `POST /experiments/{id}/export` | The figures as an HTML or JSON file |
+| `POST /experiments/recipe` | Read an exported JSON file, and compare it with an experiment |
 | `POST /reports` | Report for `image_id`, optional `original_id`, `format` `html` or `json` |
 
 ## Placement options
@@ -48,3 +50,17 @@ name, settings and seed to `embed`. Its `pixels_sha256` then equals the trial's.
 
 An experiment holds up to 12 trials. The service keeps the last 10 experiments for an hour after
 their last use, and removes them together with their image.
+
+### Export and repeat
+
+`export` takes `format` and `fingerprints`. The JSON file has `"format": "stegomine-experiment"` and
+`"format_version": 1`. It holds the image name and hashes, the settings, the seeds and all figures.
+It never holds the payload or its name. Hashes of a message or file, and of the images that contain
+it, are `null` unless `fingerprints` is true, because they let anyone with the file check a guess.
+Someone who also has the original image could still test guesses of a short message against the
+figures.
+
+`recipe` takes the file, up to 1 MB, and an optional `experiment_id`. Unknown, missing or
+out-of-range fields are refused. With an experiment, `differences` lists every figure that is not the
+same. Pixels, counts and MSE must be equal. SSIM and chi-square values may differ by one millionth,
+other decimals by one billionth. Times are never compared.
