@@ -55,8 +55,8 @@ ROWS_SHARED = 0.5
 
 NOTICE = (
     "These are statistical indicators, not proof. Ordinary images can trigger them, "
-    "and hidden data can avoid them. In a test with 408 ordinary photographs and wallpapers, "
-    "48 (12%) showed a statistical anomaly."
+    "and hidden data can avoid them. In a test with 1,412 ordinary photographs and wallpapers, "
+    "50 (3.5%) showed a statistical anomaly."
 )
 
 

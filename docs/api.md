@@ -31,6 +31,22 @@ Errors have one shape: `{"error": {"code", "message", "details"}}`.
 numbers from 0 to 7, one form field each). With scattered placement, an optional `seed` of 16
 lowercase hexadecimal digits repeats the same positions. `capacity` also accepts `bits` or `planes`.
 
+## Analysis figures
+
+`analyze`, experiments and JSON reports give the same figures. Since 1.2.0 each channel also has
+`weighted`:
+
+| Field | Meaning |
+| --- | --- |
+| `residual` | Mean squared distance between pixels and their prediction. Near 0 for flat drawings |
+| `planes[].estimate` | Estimated share of replaced bits, for planes 0 to 5. Can be slightly below 0 or above 1 |
+| `planes[].error` | Its standard error from random variation |
+| `planes[].bands` | The estimate for up to 64 strips of rows, from top to bottom |
+| `planes[].stretch` | The run of rows that stands out most: `start` and `end` as shares of the height, the share `inside` and `outside`, and the difference in standard errors (`strength`). It is given for every image, unusual or not |
+
+Each finding has `places`: the `plane`, the `channels` and, for data stored in order, the rows from
+`start` to `end`. The list is empty when nothing is unusual. No earlier field was changed or removed.
+
 ## Messages
 
 Send a message to `embed` as a `file` part with `payload_type=text` to keep its line breaks
@@ -54,13 +70,17 @@ their last use, and removes them together with their image.
 ### Export and repeat
 
 `export` takes `format` and `fingerprints`. The JSON file has `"format": "stegomine-experiment"` and
-`"format_version": 1`. It holds the image name and hashes, the settings, the seeds and all figures.
+`"format_version": 2`. It holds the image name and hashes, the settings, the seeds and all figures.
 It never holds the payload or its name. Hashes of a message or file, and of the images that contain
 it, are `null` unless `fingerprints` is true, because they let anyone with the file check a guess.
 Someone who also has the original image could still test guesses of a short message against the
 figures.
 
-`recipe` takes the file, up to 1 MB, and an optional `experiment_id`. Unknown, missing or
+`recipe` takes the file, up to 2 MB, and an optional `experiment_id`. Unknown, missing or
 out-of-range fields are refused. With an experiment, `differences` lists every figure that is not the
 same. Pixels, counts and MSE must be equal. SSIM and chi-square values may differ by one millionth,
 other decimals by one billionth. Times are never compared.
+
+Files with format version 1, from STEGOMINE 1.1.0, still open and repeat. They are compared by the
+figures they hold, and by the results of tests whose rule has not changed since. STEGOMINE 1.1.0 cannot
+read version 2.

@@ -23,6 +23,57 @@ Compressed or encrypted data gives a packed entropy near 8, but so does camera n
 For each channel and bit, the workspace shows the share of ones and the share of horizontal
 neighbors whose bits differ. Random bits differ about half the time.
 
+## Replaced bits by plane
+
+Weighted stego-image analysis of Fridrich and Goljan (2004), with the pixel filter, weights and bias
+correction of Ker and Böhme (2008). It covers planes 0 to 5 of each channel.
+
+1. Each pixel is predicted from its eight neighbors: half the sum of the four at its sides, minus a
+   quarter of the sum of the four at its corners.
+2. A replaced bit pushes the pixel away from its prediction, up when the bit is now 1 and down when it
+   is now 0. The signed distance, times 2 and divided by the step of the plane (`2^plane`), is
+   averaged over the image.
+3. Pixels in smooth areas count more. The weight is `1 / (c + v)`, where `v` is the variance of the
+   eight neighbors and `c` is 5, or `0.75 · 4^plane` when that is larger. Variances are sorted into 36
+   classes, three for each doubling.
+4. Replaced neighbors disturb the prediction, above all in higher planes, where neighbors often have
+   the same bit. With a share `p` replaced and an agreement `A` between neighbors, the average is
+   `p + p(1 - p)A`. The agreement is measured and `p` is solved from this.
+
+Pixels within two steps of black or white are left out, because they can only move one way.
+
+The published method covers plane 0. The larger constant in the weight and the use in higher planes
+are extensions made and measured here.
+
+- **Anomaly:** two channels of a plane are above the limit, or one channel of planes 0 to 4 is above
+  twice the limit.
+  The limit is 3%, or more for small and noisy images: `√(0.03² + (1.5 · standard error)²)`. The
+  estimate must also be above it without the rows that stand out most.
+- **Mixed signals:** the plane is above the limit only because of some of its rows, or only one
+  channel of plane 5 is above twice the limit.
+- **No result:** nearly every pixel is black or white, or the image is so small or noisy that the
+  standard error is above 25%.
+- **Strength:** scattered data and full planes, also in planes 1 to 5.
+- **Weakness:** drawings, screenshots and repeated patterns give false alarms. The correction assumes
+  that pixels are replaced independently. STEGOMINE's own scattered placement is a regular pattern, so
+  estimates in planes 3 and above can be 10 points or more from the truth when a quarter or more of
+  the plane is filled.
+
+## Data stored in order
+
+The same estimate for 64 strips of rows. Every run of strips is compared with the rest of the image,
+and the run with the largest difference in standard errors is kept.
+
+- **Anomaly:** in two channels, more than 50% of the bits look replaced inside the run and less than
+  50% outside, the difference is above 8 standard errors, and the two runs share more than half of
+  their rows. One channel alone needs 70% inside, under 30% outside and 12 standard errors.
+- **No result:** too few rows can be compared.
+- **Strength:** data that fills rows one after the other, from any starting row. The end of the run
+  shows about how much was stored.
+- **Weakness:** pictures put together from different sources.
+
+The **In order** tab draws the estimate from the top of the image to the bottom and marks these rows.
+
 ## Chi-square test
 
 The pairs-of-values test of Westfeld and Pfitzmann (1999). Overwriting lowest bits evens out the
@@ -37,8 +88,8 @@ calculated for 24 growing parts of the image, starting at the top left. There is
 parts under 10,000 pixels, where the test cannot reject anything.
 
 - **Anomaly:** p above 0.95 for some part in every channel, and a sample pair estimate of at least
-  40% of the size of that part.
-- **Mixed signals:** p above 0.95, without agreement from every channel and the estimate.
+  40% of the size of that part. The estimate of replaced bits in plane 0 must be above its limit too.
+- **Mixed signals:** p above 0.95, without all of this agreement.
 - **Strength:** data stored in order from the top left.
 - **Weakness:** misses small scattered payloads. Smooth scenes can have even pairs naturally.
 
@@ -48,95 +99,27 @@ The method of Dumitrescu, Wu and Wang (2003), on horizontal and vertical neighbo
 the share of pixels whose lowest bit was replaced. Small images give less precise estimates, so
 the threshold is `50 ÷ √pixels`, kept between 5% and 25%.
 
-- **Anomaly:** the estimate is above the threshold in every channel.
-- **Mixed signals:** it is above the threshold in only some channels. Data hidden in one channel
-  gives this result, but so does ordinary JPEG compression.
+- **Anomaly:** the estimate is above the threshold in every channel, and the estimate of replaced bits
+  in plane 0 is above its limit or has no result.
+- **Mixed signals:** only part of this is true. Ordinary JPEG compression often gives this result.
 - **Strength:** scattered data.
 - **Weakness:** often has no solution when nearly every lowest bit was replaced, and is less
   accurate for data stored in order.
 
 ### Estimates for higher bit planes (experimental)
 
-The published method covers only the lowest bit, and so do both findings above. For bits 1 to 7,
-STEGOMINE ignores the bits below the examined one and applies the same calculation. The API and
-JSON reports give these values as `plane_pair_estimates`, and the Playground shows them before and
-after. They have no threshold and never cause a finding. See [the measurement](#bit-plane-estimates).
+For bits 1 to 7, STEGOMINE ignores the bits below the examined one and applies the same calculation.
+The API and JSON reports give these values as `plane_pair_estimates`. They have no threshold and never
+cause a finding. The findings above use the more exact estimate of replaced bits.
 
 ## Evaluation
 
-The rules were set with one part of an image collection and measured on another part that was not
-used before. The measured part has 408 images:
+In a test with 1,412 ordinary pictures, 50 (3.5%) showed a statistical anomaly although nothing was
+hidden. It was 9.6% with version 1.1.0. With 10% of a bit plane filled in all channels, 91% to
+99% of the altered pictures were noticed in planes 0 to 4. The rules were fixed before these pictures
+were measured.
 
-- 300 small photographs (about 0.08 megapixels) from the TensorFlow flower collection, all JPEG
-- 108 wallpapers from Ubuntu packages, mostly JPEG and usually several megapixels. Images above 4
-  megapixels were cropped
-
-STEGOMINE hid random data in the lowest bit of all three channels. The table counts images with an
-anomaly in either test. The first row is false alarms. The others are correct detections.
-
-| Lowest bits used | Small photographs | Wallpapers | Together |
-| --- | --- | --- | --- |
-| None | 41 of 300 (14%) | 7 of 108 (6%) | 48 of 408 (12%) |
-| 1%, scattered | 43 (14%) | 9 (8%) | 52 (13%) |
-| 5%, scattered | 51 (17%) | 57 (53%) | 108 (26%) |
-| 10%, scattered | 95 (32%) | 105 (97%) | 200 (49%) |
-| 25%, scattered | 290 (97%) | 108 (100%) | 398 (98%) |
-| 50%, scattered | 300 (100%) | 108 (100%) | 408 (100%) |
-| 100%, scattered | 299 (100%) | 108 (100%) | 407 (100%) |
-| 1%, in order | 43 (14%) | 47 (44%) | 90 (22%) |
-| 5%, in order | 77 (26%) | 78 (72%) | 155 (38%) |
-| 10%, in order | 157 (52%) | 98 (91%) | 255 (62%) |
-| 25%, in order | 285 (95%) | 108 (100%) | 393 (96%) |
-| 50%, in order | 299 (100%) | 108 (100%) | 407 (100%) |
-| 100%, in order | 300 (100%) | 108 (100%) | 408 (100%) |
-| 10% of blue only, in order | 42 (14%) | 7 (6%) | 49 (12%) |
-| 10%, scattered, 2 bits | 82 (27%) | 90 (83%) | 172 (42%) |
-
-What this means:
-
-- An anomaly on its own says little. About one ordinary image in eight has one.
-- Payloads under about 10% of capacity are usually missed in small images.
-- Data in a single channel is not reported as an anomaly more often than an unchanged image. It
-  can only appear as mixed signals.
-- The STEGOMINE header was found in every image that had a payload, and in none that did not.
-
-A generated set of 40 images with flat colors, gradients, noise, patterns and text, from 16 × 16 to
-1600 × 900 pixels, gave 7 false alarms (18%). Artificial images break the assumptions of both tests.
-
-Not covered: photographs that were never compressed, other hiding methods, and payloads from other
-tools. Results for those may differ. Repeat the measurement with your own images:
-
-```bash
-cd backend
-.venv/bin/python tools/evaluate_detection.py photos=/path/to/images
-```
-
-On Windows, use `.venv\Scripts\python.exe`.
-
-### Bit plane estimates
-
-The experimental estimates were measured on 447 images: 300 of the small flower photographs and 147
-wallpapers from 13 Ubuntu packages. Nothing was adjusted to these images. Scattered data filled part
-of one plane in all three channels. Each value is the middle one of the three channels.
-
-| Plane | Photographs: unchanged, 95% are below | 25% filled, typical | 25% filled, above the 95% mark | Wallpapers: unchanged, 95% are below | 25% filled, typical | 25% filled, above the 95% mark |
-| --- | --- | --- | --- | --- | --- | --- |
-| 0 | 54.4% | 28.9% | 23 of 300 | 8.7% | 28.3% | 145 of 147 |
-| 1 | 37.0% | 27.6% | 50 of 300 | 5.0% | 28.6% | 146 of 147 |
-| 2 | 24.5% | 27.4% | 217 of 300 | 5.0% | 28.9% | 147 of 147 |
-| 3 | 14.6% | 26.8% | 300 of 300 | 4.9% | 29.2% | 147 of 147 |
-| 4 | 11.4% | 26.1% | 300 of 300 | 3.9% | 29.3% | 147 of 147 |
-| 5 | 10.0% | 26.2% | 300 of 300 | 4.8% | 29.3% | 147 of 147 |
-| 6 | 10.4% | 26.4% | 299 of 300 | 5.2% | 29.6% | 147 of 147 |
-| 7 | 13.0% | 26.9% | 300 of 300 | 3.6% | 29.5% | 147 of 147 |
-
-- The estimate follows the hidden amount, but is usually a little too high.
-- In the lowest planes of small photographs, some unchanged images give very high values. Compare with
-  the original instead of judging one value.
-- The 40 generated images were less reliable. Some unchanged ones gave more than 90% in plane 7, and up
-  to 10 of 40 gave no result.
-
-Repeat the measurement by adding `--planes` to the command above.
+[Detection benchmark](benchmark.md) has the full results, the method and the weak groups.
 
 ## Comparison
 

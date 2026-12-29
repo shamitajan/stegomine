@@ -32,4 +32,4 @@
 | STEGOMINE 1.0.0 finds no payload in an image made with 1.1.0 | The payload is in other bit planes than the lowest ones. Open it with 1.1.0 or later |
 | "That experiment is no longer in this session" | Figures are removed after an hour without use, or with their image. Run it again |
 | A repeated experiment shows different figures | Check that the original image and the payload are the same as before |
-| An ordinary image shows a statistical anomaly | This is common. See [the evaluation](analysis.md#evaluation) |
+| An ordinary image shows a statistical anomaly | This can happen, most often with small pictures and drawings. See [the measured rates](benchmark.md) |

@@ -23,24 +23,25 @@ investigates images for signs of hidden data, all in one workspace.
 ![A recovered payload](docs/images/extract.webp)
 
 **Analyze**
-- Shows RGB histograms, entropy, lowest-bit statistics, chi-square and sample pair analysis.
+- Estimates how many bits were replaced in planes 0 to 5 of each color channel, and marks the rows
+  where data was stored in order.
+- Shows RGB histograms, entropy, bit-plane statistics, chi-square and sample pair analysis.
 - Reads PNG metadata, nonstandard sections and data after the end of the image.
 - Displays any color channel or bit plane, with exact pixel values.
 - Compares two images side by side, with a slider or as a difference map, with MSE, PSNR and SSIM.
 - Saves forensic reports as HTML or JSON.
 
-![Difference map and chi-square test](docs/images/difference.webp)
+![Difference map, and the rows where data was stored in order](docs/images/difference.webp)
 
-![A bit plane with statistics and findings](docs/images/bit-planes.webp)
+![A bit plane with the estimated share of replaced bits](docs/images/bit-planes.webp)
 
 **Playground**
 - Hides one payload with up to 12 configurations and compares them with each other and with the
-  original: capacity, PSNR, SSIM, both statistical tests, recovery and time.
+  original: capacity, PSNR, SSIM, four statistical tests, recovery and time.
 - Uses any 1 to 4 bit planes, repeatable test data or your own payload, and a seed that repeats a run.
 - Shows results as a table, a chart and histograms, and opens any result as a stego image.
 - Exports to HTML or JSON. The JSON file can be opened again to repeat and check the experiment.
-- Shows an experimental estimate for each bit plane. It has no alarm level, and some unchanged images
-  give high values.
+- Shows what each test finds before and after, for each bit plane.
 
 The [Playground guide](docs/playground.md) explains the settings, the results and their limits.
 
@@ -56,9 +57,12 @@ STEGOMINE separates three kinds of result:
 | **Suspected hidden data** | The file holds bytes that do not belong to the picture. They may be harmless |
 | **Statistical anomaly** | A measurement is unusual. This is not proof, and not a probability |
 
-In a test with 408 ordinary images, 12% showed a statistical anomaly although nothing was hidden.
-Small payloads are often missed. Both tests read only the lowest bit, so they miss data in other bit
-planes. An ordinary result never means that hidden data cannot be found. See the [full results](docs/analysis.md#evaluation).
+In a test with 1,412 ordinary pictures, 50 (3.5%) showed a statistical anomaly although nothing was
+hidden. It was 9.6% with version 1.1.0. Drawings and other artwork give more false alarms than
+photographs. With 10% of a bit plane filled in all channels, 91% to 99% of the altered
+pictures were noticed in planes 0 to 4. Smaller payloads are missed more often.
+An ordinary result never means that hidden data cannot be found. See the
+[full results](docs/benchmark.md).
 
 ## Install and run
 
@@ -123,7 +127,9 @@ see that an encrypted one is present.
 
 - Converting, resizing or recompressing a stego image destroys its payload.
 - Payloads made by other steganography tools can raise findings but cannot be extracted.
-- The statistics target lowest-bit replacement. Other hiding methods were not tested.
+- The statistics find replaced bits in planes 0 to 5. They do not find LSB matching, which adds or
+  subtracts 1, data in planes 6 and 7, or most payloads that fill about 1% of a plane.
+- Drawings, screenshots, repeated patterns and pictures of noise can give false alarms.
 - STEGOMINE 1.0.0 finds nothing in images that use other bit planes than the lowest ones.
 - STEGOMINE cannot hide the fact that its own header is present.
 
@@ -148,7 +154,8 @@ This runs the linter, the engine and API tests, the interface build and the brow
 - [Architecture](docs/architecture.md)
 - [Algorithm Playground](docs/playground.md)
 - [Hiding and recovering data](docs/steganography.md)
-- [Analysis methods and evaluation](docs/analysis.md)
+- [Analysis methods](docs/analysis.md)
+- [Detection benchmark](docs/benchmark.md)
 - [Payload format](docs/payload-format.md)
 - [Security](docs/security.md)
 - [Local API](docs/api.md)

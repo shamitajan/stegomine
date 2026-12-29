@@ -2,7 +2,7 @@
 
 The Playground hides one payload in copies of your image with several configurations. It then
 compares the copies with each other and with the original. Use it to see how settings affect
-capacity, image quality and two statistical tests.
+capacity, image quality and the results of four statistical tests.
 
 It works on the original image that is open in the workspace. That image is never changed.
 
@@ -50,8 +50,8 @@ A configuration that is too small for the payload is marked and skipped. **Stop*
 keeps the finished rows. The results disappear when you close the image, start another run or stop
 STEGOMINE, so export what you want to keep.
 
-Time depends mostly on the number of pixels. Twelve configurations took 1.3 seconds on a 0.24
-megapixel image and 64 seconds on a 24 megapixel image, on a Linux system with 4 processor cores.
+Time depends mostly on the number of pixels. Twelve configurations took 2 seconds on a 0.24
+megapixel image and 95 seconds on a 24 megapixel image, on a Linux system with 4 processor cores.
 Other computers will differ.
 
 ## Reading the results
@@ -60,11 +60,12 @@ Other computers will differ.
 | --- | --- |
 | Used | Share of the capacity that the payload fills |
 | PSNR, SSIM | How close the image is to the original. Higher is closer |
-| Chi-square, Sample pairs | Result of each [statistical test](analysis.md) |
+| Replaced bits, In order, Chi-square, Sample pairs | Result of each [statistical test](analysis.md) |
 | Recovered | "Verified" means that every byte came back and the digest was valid |
 
 Choose a row to see its details beside the figures of the original. **Chart** compares image quality
-with the sample pair estimate, and **Histograms** shows the selected result over the original.
+with the highest estimate of replaced bits in planes 0 to 5, and **Histograms** shows the selected
+result over the original.
 
 **Open as stego image** makes the selected image again, checks that its pixels are the measured ones,
 and opens it in the workspace. You can then compare, analyze, extract or download it. Opening another
@@ -74,12 +75,11 @@ result replaces it.
 
 - **An ordinary result does not mean that hidden data cannot be found.** The tests are indicators, and
   other methods exist. The Playground never calls a configuration safe or undetectable.
-- **Both tests read only the lowest bit.** They miss data in planes 1 to 7. The results say which rows
-  this affects.
-- **The estimates for planes 1 to 7 are experimental.** They have no alarm level and never cause a
-  finding. Some unchanged images give high values, most of all in the lowest planes of small
-  photographs. Compare before with after instead of judging one number. See
-  [the measurement](analysis.md#bit-plane-estimates).
+- **No test reads planes 6 and 7.** Chi-square and sample pairs read only plane 0. The results say which
+  configurations no test can see.
+- **Estimates are not exact.** Drawings and some small photographs give high values without hidden data.
+  Compare before with after instead of judging one number. See
+  [the measurements](benchmark.md).
 - **An unusual original stays unusual.** If the first row already shows an anomaly, the same result in
   another row says little.
 - **Times are from one run.** They vary with other programs and the first use.
@@ -100,7 +100,8 @@ Someone who also has the original image could still test guesses of a short mess
 
 To repeat an experiment, choose the JSON file under **Repeat an experiment**, open the same original
 image and press **Run**. With your own payload, enter the same message or choose the same file first.
-STEGOMINE then says "Same result" or lists each figure that differs. Times are not compared.
+STEGOMINE then says "Same result" or lists each figure that differs. Times are not compared. Files from
+1.1.0 can be repeated too, and are compared by the figures they hold.
 
 ## Compatibility with STEGOMINE 1.0.0
 
@@ -109,4 +110,4 @@ STEGOMINE then says "Same result" or lists each figure that differs. Times are n
 | Data in the lowest 1, 2, 3 or 4 bits | Opens and extracts normally |
 | Data in any other planes, such as plane 3 alone | Reports that there is no payload. Use 1.1.0 or later |
 
-Version 1.1.0 reads all images made with 1.0.0. See [Payload format](payload-format.md).
+Later versions read all images made with 1.0.0. See [Payload format](payload-format.md).

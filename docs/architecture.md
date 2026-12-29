@@ -28,6 +28,7 @@ Browser (React)                    Python service on 127.0.0.1
 | `stego/engine.py` | Hide, detect and extract. Combines the two modules above |
 | `crypto/cipher.py` | Key derivation and authenticated encryption |
 | `analysis/statistics.py` | Measurements only |
+| `analysis/weighted.py` | Replaced bits by plane and by rows, from one scan of a channel |
 | `analysis/findings.py` | What the measurements mean, with thresholds and wording |
 | `forensics/compare.py` | MSE, PSNR, SSIM and changed bits |
 | `forensics/html.py` | Escaped building blocks for HTML files |
@@ -37,6 +38,9 @@ Browser (React)                    Python service on 127.0.0.1
 | `experiments/recipe.py` | Reads exported files and compares a repetition |
 | `experiments/runner.py` | Runs one configuration and keeps only its figures |
 | `api/` | Request checks, routes, response shapes and the in-memory image store |
+
+`backend/tools/benchmark` measures detection and is not part of the running service. See
+[Detection benchmark](benchmark.md).
 
 The engines know nothing about HTTP, so each can be tested and used alone.
 
