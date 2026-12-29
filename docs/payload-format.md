@@ -70,9 +70,9 @@ scattering adds no secrecy. The salt and nonce never depend on it.
 
 ## Reading
 
-A reader tries all 1,134 combinations of 7 channel choices and 162 sets of planes. It accepts a header only when the
-magic, CRC, version, every field and the length are valid, and the header's own settings match
-the combination being read.
+A reader tries all 1,134 combinations of 7 channel choices and 162 sets of planes. It accepts a
+header only when the magic, CRC, version, every field and the length are valid, and the header's own
+settings match the combination being read.
 
 | Result | Meaning |
 | --- | --- |

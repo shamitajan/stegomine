@@ -1,23 +1,27 @@
 # Changelog
 
-## 1.1.0 (unreleased)
+## 1.1.0 (2026-12-29)
 
-Images from this version that use other bit planes than the lowest ones cannot be read by 1.0.0,
-which reports no payload in them. All other images work in both versions.
+Adds the Algorithm Playground. Images made with 1.0.0 still open. Images that use other bit planes
+than the lowest ones cannot be read by 1.0.0, which reports no payload in them.
 
-- Payloads can be stored in any 1 to 4 bit planes through the local API, with payload format version
-  2. All earlier settings still produce version 1, and images from 1.0.0 still open
-- A chosen seed repeats the same scattered positions. Salt and nonce stay random
-- Algorithm Playground: a fourth operation that tries one payload with up to 12 configurations and
-  compares them with each other and with the original image, as a table, a chart and histograms
+### Algorithm Playground
+- Tries one payload with up to 12 configurations and compares them with each other and with the
+  original image, as a table, a chart and histograms
+- Any 1 to 4 bit planes, repeatable test data, and a seed that repeats a run exactly
 - Any result can be opened as a stego image, with exactly the pixels that were measured
-- Experiments are exported as HTML or JSON. A JSON file can be opened again to repeat the experiment
-  and compare every figure except time. Hashes of private payloads are left out unless requested
-- Experiments in the local API: one payload, up to 12 configurations, and quality, statistics, time
-  and recovery for each
-- The API and reports give MSE, PSNR and SSIM for each color channel
-- Experimental sample pair estimates for every bit plane, in the Playground, the API and JSON
-  reports, measured on 447 images
+- Export to HTML or JSON. A JSON file can be opened again to repeat the experiment and compare every
+  figure except time. Hashes of private payloads are left out unless requested
+
+### Analysis and API
+- MSE, PSNR and SSIM for each color channel, in the Playground, the API and reports
+- Experimental sample pair estimates for every bit plane, measured on 447 images. They have no alarm
+  level and never cause a finding
+- The local API runs experiments, and accepts bit planes and a placement seed
+
+### Compatibility
+- Payload format version 2 stores data in other bit planes than the lowest ones. All earlier settings
+  still produce version 1
 
 ## 1.0.0 (2026-12-28)
 

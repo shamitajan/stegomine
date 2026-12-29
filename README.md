@@ -39,6 +39,10 @@ investigates images for signs of hidden data, all in one workspace.
 - Uses any 1 to 4 bit planes, repeatable test data or your own payload, and a seed that repeats a run.
 - Shows results as a table, a chart and histograms, and opens any result as a stego image.
 - Exports to HTML or JSON. The JSON file can be opened again to repeat and check the experiment.
+- Shows an experimental estimate for each bit plane. It has no alarm level, and some unchanged images
+  give high values.
+
+The [Playground guide](docs/playground.md) explains the settings, the results and their limits.
 
 ![Six configurations compared in the Playground](docs/images/playground.webp)
 
@@ -142,6 +146,7 @@ This runs the linter, the engine and API tests, the interface build and the brow
 ## Documentation
 
 - [Architecture](docs/architecture.md)
+- [Algorithm Playground](docs/playground.md)
 - [Hiding and recovering data](docs/steganography.md)
 - [Analysis methods and evaluation](docs/analysis.md)
 - [Payload format](docs/payload-format.md)
