@@ -115,7 +115,12 @@ def test_encrypted_file_journey(client, image_id):
         encrypt="true",
         password=PASSWORD,
     ).json()
-    assert stego["embed"]["settings"] == {"channels": "RB", "bits": 2, "placement": "scattered"}
+    assert stego["embed"]["settings"] == {
+        "channels": "RB",
+        "bits": 2,
+        "planes": [1, 0],
+        "placement": "scattered",
+    }
     url = f"{API}/images/{stego['id']}/extract"
     assert_error(client.post(url, json={}), 422, "password_required")
     wrong = client.post(url, json={"password": "not the password"})
@@ -198,6 +203,14 @@ def test_bad_uploads(client, data, status, code):
         ({"bits": "9"}, "invalid_bits"),
         ({"bits": "many"}, "invalid_request"),
         ({"placement": "diagonal"}, "invalid_request"),
+        ({"planes": ["8"]}, "invalid_planes"),
+        ({"planes": ["1", "1"]}, "invalid_planes"),
+        ({"planes": ["0", "1", "2", "3", "4"]}, "invalid_planes"),
+        ({"planes": ["3"], "bits": "1"}, "invalid_planes"),
+        ({"planes": ["three"]}, "invalid_request"),
+        ({"seed": "00" * 8}, "invalid_seed"),
+        ({"seed": "xyz", "placement": "scattered"}, "invalid_request"),
+        ({"seed": "00" * 9, "placement": "scattered"}, "invalid_request"),
         ({"encrypt": "true"}, "password_mismatch"),
         ({"password": PASSWORD}, "password_mismatch"),
         ({"encrypt": "true", "password": "short"}, "password_too_short"),
@@ -205,6 +218,34 @@ def test_bad_uploads(client, data, status, code):
 )
 def test_bad_embed_options(client, image_id, options, code):
     assert_error(hide(client, image_id, text="hello", **options), 422, code)
+
+
+def test_chosen_planes_and_seed(client, image_id):
+    options = {"channels": "RG", "placement": "scattered", "seed": "00ff00ff00ff00ff"}
+    first, second = (
+        hide(client, image_id, text="hello", planes=["1", "4"], **options).json() for _ in range(2)
+    )
+    settings = {"channels": "RG", "bits": 2, "planes": [4, 1], "placement": "scattered"}
+    assert first["embed"]["settings"] == settings
+    assert first["sha256"] == second["sha256"]
+
+    payload = client.post(f"{API}/images/{first['id']}/detect").json()["payloads"][0]
+    assert payload["settings"] == settings
+    assert (payload["version"], payload["seed"]) == (2, "00ff00ff00ff00ff")
+    result = client.post(f"{API}/images/{first['id']}/extract", json={})
+    assert result.json()["text"] == "hello"
+
+    report = client.post(f"{API}/reports", json={"image_id": first["id"], "format": "json"}).json()
+    assert report["payloads"][0]["planes"] == [4, 1]
+    assert report["payloads"][0]["format_version"] == 2
+
+
+def test_capacity_for_chosen_planes(client, image_id):
+    url = f"{API}/images/{image_id}/capacity"
+    by_planes = client.post(url, json={"channels": "RGB", "planes": [6, 2]})
+    assert by_planes.json() == client.post(url, json={"channels": "RGB", "bits": 2}).json()
+    assert_error(client.post(url, json={"planes": []}), 422, "invalid_planes")
+    assert_error(client.post(url, json={"planes": [3], "bits": 1}), 422, "invalid_planes")
 
 
 def test_oversized_message_and_payload(client, image_id, monkeypatch):

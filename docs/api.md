@@ -20,5 +20,9 @@ Errors have one shape: `{"error": {"code", "message", "details"}}`.
 | `GET /compare/view` | PNG of the differences. `mode` is `changed` or `amplified` |
 | `POST /reports` | Report for `image_id`, optional `original_id`, `format` `html` or `json` |
 
+`embed` takes `channels`, `placement` and either `bits` (the lowest 1 to 4) or `planes` (1 to 4
+numbers from 0 to 7, one form field each). With scattered placement, an optional `seed` of 16
+lowercase hexadecimal digits repeats the same positions. `capacity` also accepts `bits` or `planes`.
+
 Send a message to `embed` as a `file` part with `payload_type=text` to keep its line breaks
 unchanged. A plain `text` field also works, but browsers rewrite line breaks in form fields.

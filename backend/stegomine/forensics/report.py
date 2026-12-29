@@ -92,6 +92,8 @@ def collect(
                 "stored_bytes": header.body_length,
                 "channels": (settings := EmbedSettings.from_header(header)).channels,
                 "bits": settings.bits,
+                "planes": list(settings.planes),
+                "format_version": header.version,
                 "placement": "scattered" if settings.scattered else "sequential",
             }
             for header in analysis.detection.headers
@@ -251,14 +253,14 @@ def to_html(data: ReportData) -> bytes:
         sections += [
             "<h2>STEGOMINE payloads</h2>",
             _table(
-                ["Type", "Encrypted", "Stored bytes", "Channels", "Bits", "Placement"],
+                ["Type", "Encrypted", "Stored bytes", "Channels", "Bit planes", "Placement"],
                 [
                     [
                         item["type"],
                         "Yes" if item["encrypted"] else "No",
                         f"{item['stored_bytes']:,}",
                         item["channels"],
-                        item["bits"],
+                        ", ".join(str(plane) for plane in item["planes"]),
                         item["placement"],
                     ]
                     for item in facts["payloads"]

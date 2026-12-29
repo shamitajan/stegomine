@@ -11,7 +11,7 @@ from ..analysis.analyze import Analysis
 from ..analysis.findings import NOTICE, Level
 from ..forensics.compare import Comparison
 from ..stego.container import Header
-from ..stego.engine import Detection, EmbedSettings
+from ..stego.engine import MAX_HEADERS, Detection, EmbedSettings
 from .store import EmbedRecord, StoredImage
 
 Placement = Literal["sequential", "scattered"]
@@ -27,12 +27,18 @@ class Out(BaseModel):
 class SettingsOut(BaseModel):
     channels: str
     bits: int
+    planes: list[int] = Field(description="The bit planes used, highest first.")
     placement: Placement
 
     @classmethod
     def of(cls, settings: EmbedSettings) -> SettingsOut:
         placement = "scattered" if settings.scattered else "sequential"
-        return cls(channels=settings.channels, bits=settings.bits, placement=placement)
+        return cls(
+            channels=settings.channels,
+            bits=settings.bits,
+            planes=settings.planes,
+            placement=placement,
+        )
 
 
 class RegionOut(Out):
@@ -118,7 +124,8 @@ class ImageOut(BaseModel):
 
 class CapacityIn(BaseModel):
     channels: str = "RGB"
-    bits: int = 1
+    bits: int | None = Field(default=None, description="The lowest 1 to 4 bits. 1 when omitted.")
+    planes: list[int] | None = Field(default=None, max_length=8, description="Instead of bits.")
     encrypt: bool = False
     filename: str = Field(default="", max_length=1000)
 
@@ -137,16 +144,18 @@ class DetectedOut(BaseModel):
     encrypted: bool
     payload_type: PayloadKind
     stored_bytes: int
+    seed: str | None = Field(description="Scatter seed in hexadecimal. Null when sequential.")
 
     @classmethod
     def of(cls, index: int, header: Header) -> DetectedOut:
         return cls(
             index=index,
-            version=1,
+            version=header.version,
             settings=SettingsOut.of(EmbedSettings.from_header(header)),
             encrypted=header.encrypted,
             payload_type=header.payload_type.name.lower(),
             stored_bytes=header.body_length,
+            seed=header.seed.hex() if header.scattered else None,
         )
 
 
@@ -276,7 +285,7 @@ class ReportIn(BaseModel):
 
 class ExtractIn(BaseModel):
     password: str | None = Field(default=None, max_length=1024)
-    index: int = Field(default=0, ge=0, le=27)
+    index: int = Field(default=0, ge=0, lt=MAX_HEADERS)
 
 
 class ExtractOut(BaseModel):

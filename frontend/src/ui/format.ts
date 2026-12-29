@@ -1,3 +1,5 @@
+import type { Settings } from '../api/client'
+
 const number = new Intl.NumberFormat('en-US')
 
 export const count = (value: number) => number.format(value)
@@ -17,5 +19,10 @@ export function percent(part: number, whole: number): string {
 
 export const CHANNEL_NAMES: Record<string, string> = { R: 'Red', G: 'Green', B: 'Blue' }
 
-export const describeSettings = (settings: { channels: string; bits: number; placement: string }) =>
-  `${settings.channels}, ${settings.bits} ${settings.bits === 1 ? 'bit' : 'bits'}, ${settings.placement}`
+export function describeSettings({ channels, bits, planes, placement }: Settings): string {
+  const lowest = planes[0] === bits - 1
+  const where = lowest
+    ? `${bits} ${bits === 1 ? 'bit' : 'bits'}`
+    : `${bits === 1 ? 'bit plane' : 'bit planes'} ${planes.join(', ')}`
+  return `${channels}, ${where}, ${placement}`
+}

@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Payloads can be stored in any 1 to 4 bit planes through the local API, with payload format version
+  2. All earlier settings still produce version 1, and images from 1.0.0 still open
+- A chosen seed repeats the same scattered positions. Salt and nonce stay random
+
 ## 1.0.0 (2026-12-28)
 
 First complete version.

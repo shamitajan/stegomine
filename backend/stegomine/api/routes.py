@@ -93,7 +93,7 @@ def get_capacity(store: Store, image_id: str, options: schemas.CapacityIn) -> sc
     filename = safe_filename(options.filename) if options.filename else ""
     result = engine.capacity(
         image.width * image.height,
-        EmbedSettings(options.channels, options.bits),
+        _embed_settings(options.channels, options.bits, options.planes),
         encrypted=options.encrypt,
         filename=filename,
     )
@@ -103,6 +103,16 @@ def get_capacity(store: Store, image_id: str, options: schemas.CapacityIn) -> sc
         total_bytes=result.total,
         limit_bytes=config.MAX_PAYLOAD_BYTES,
     )
+
+
+def _embed_settings(
+    channels: str, bits: int | None, planes: list[int] | None, *, scattered: bool = False
+) -> EmbedSettings:
+    if planes is None:
+        return EmbedSettings(channels, 1 if bits is None else bits, scattered)
+    if bits is not None:
+        raise StegomineError("invalid_planes", "Choose bits or bit planes, not both.", 422)
+    return EmbedSettings(channels, scattered=scattered, planes=tuple(planes))
 
 
 def _read_payload(kind: str, text: str | None, file: UploadFile | None) -> Payload:
@@ -143,8 +153,10 @@ def embed_payload(
     image_id: str,
     payload_type: Annotated[schemas.PayloadKind, Form()],
     channels: Annotated[str, Form()] = "RGB",
-    bits: Annotated[int, Form()] = 1,
+    bits: Annotated[int | None, Form()] = None,
+    planes: Annotated[list[int] | None, Form()] = None,
     placement: Annotated[schemas.Placement, Form()] = "sequential",
+    seed: Annotated[str | None, Form(pattern="^[0-9a-f]{16}$")] = None,
     encrypt: Annotated[bool, Form()] = False,
     password: Annotated[str | None, Form()] = None,
     text: Annotated[str | None, Form()] = None,
@@ -158,10 +170,16 @@ def embed_payload(
             422,
         )
     source = store.get(image_id)
-    settings = EmbedSettings(channels, bits, placement == "scattered")
+    settings = _embed_settings(channels, bits, planes, scattered=placement == "scattered")
     payload = _read_payload(payload_type, text, file)
     with _heavy:
-        pixels = engine.embed(source.image.rgb, payload, settings, password or None)
+        pixels = engine.embed(
+            source.image.rgb,
+            payload,
+            settings,
+            password or None,
+            seed=bytes.fromhex(seed) if seed else None,
+        )
         # Decoding the finished file proves that the download matches what was embedded.
         encoded = encode_png(pixels, source.image)
         if len(encoded) > config.MAX_IMAGE_BYTES:

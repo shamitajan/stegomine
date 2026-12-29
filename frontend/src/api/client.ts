@@ -8,6 +8,8 @@ export type DifferenceMode = 'changed' | 'amplified'
 export interface Settings {
   channels: string
   bits: number
+  /** The bit planes used, highest first. */
+  planes: number[]
   placement: Placement
 }
 
@@ -56,6 +58,8 @@ export interface DetectedPayload {
   encrypted: boolean
   payload_type: PayloadKind
   stored_bytes: number
+  /** Scatter seed in hexadecimal, or null when sequential. */
+  seed: string | null
 }
 
 export interface Detection {
@@ -182,7 +186,7 @@ const json = (body: unknown, signal?: AbortSignal): RequestInit => ({
 
 const postJson = <T>(path: string, body: unknown, signal?: AbortSignal) => request<T>(path, json(body, signal))
 
-export interface HideRequest extends Settings {
+export interface HideRequest extends Omit<Settings, 'planes'> {
   payload: { kind: 'text'; text: string } | { kind: 'file'; file: File }
   password: string | null
 }
