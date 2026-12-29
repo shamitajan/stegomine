@@ -25,6 +25,7 @@ export interface Quality {
   changed_region: { left: number; top: number; width: number; height: number } | null
   /** Changed pixels in bits 0 to 7 of each channel. */
   changed_bits: Record<Channel, number[]>
+  channels: Record<Channel, { mse: number; psnr: number | null; ssim: number | null }>
 }
 
 export interface ImageInfo {
@@ -79,6 +80,8 @@ export interface ChannelStatistics {
   planes: { plane: number; ones: number; transitions: number | null; entropy: number }[]
   chi_square: { portion: number; p_value: number | null }[]
   sample_pair_estimate: number | null
+  /** Experimental estimates for bits 0 to 7. */
+  plane_pair_estimates: (number | null)[]
 }
 
 export type Level = 'confirmed' | 'suspected' | 'anomaly' | 'mixed' | 'ordinary' | 'no_result'

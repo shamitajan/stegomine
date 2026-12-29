@@ -5,7 +5,15 @@ import pytest
 from conftest import noise, photo
 
 from stegomine.analysis import statistics
-from stegomine.analysis.statistics import chi_square_p, entropy, measure, sample_pair_estimate
+from stegomine.analysis.statistics import (
+    chi_square_p,
+    entropy,
+    measure,
+    measure_channel,
+    neighbor_pairs,
+    pair_estimate,
+    sample_pair_estimate,
+)
 from stegomine.stego.container import Payload, PayloadType
 from stegomine.stego.engine import EmbedSettings, embed
 
@@ -122,3 +130,43 @@ def test_solid_images():
     channel = measure(solid(255))[0]
     assert (channel.entropy, channel.deviation, channel.distinct_values) == (0, 0, 1)
     assert all(plane.ones == 1 for plane in channel.planes)
+
+
+def direct_pair_estimate(values, plane):
+    """The published rules applied pair by pair, without the table of pairs."""
+    values = values.astype(int) >> plane
+    pairs = [(values[:, :-1], values[:, 1:]), (values[:-1], values[1:])]
+    u = np.concatenate([a.reshape(-1) for a, _ in pairs])
+    v = np.concatenate([b.reshape(-1) for _, b in pairs])
+    x = np.sum(((v % 2 == 0) & (u < v)) | ((v % 2 == 1) & (u > v)))
+    y = np.sum(((v % 2 == 0) & (u > v)) | ((v % 2 == 1) & (u < v)))
+    a = (np.sum((u // 2 == v // 2) & (u != v)) + np.sum(u == v)) / 2
+    roots = np.roots([a, 2 * x - u.size, y - x])
+    return min(roots.real, key=abs) if np.isreal(roots).all() else None
+
+
+@pytest.mark.parametrize("plane", range(8))
+def test_pair_estimates_match_a_direct_calculation(plane):
+    # Taller than one block of rows, so that pairs across a block edge are included.
+    values = photo(90, 600)[:, :, 0]
+    expected = direct_pair_estimate(values, plane)
+    found = pair_estimate(neighbor_pairs(values), plane)
+    if expected is None or abs(expected) > 1:
+        assert found is None
+    else:
+        assert found == pytest.approx(expected, abs=1e-9)
+
+
+@pytest.mark.parametrize("plane", range(4))
+@pytest.mark.parametrize("share", [0.2, 0.5])
+def test_plane_estimates_find_replaced_bits_only_in_their_plane(plane, share):
+    scene = photo(800, 600)[:, :, 0]
+    random = np.random.default_rng(5)
+    chosen = random.random(scene.shape) < share
+    bits = random.integers(0, 2, scene.shape, dtype=np.uint8) << plane
+    changed = np.where(chosen, scene & ~np.uint8(1 << plane) | bits, scene)
+    before = measure_channel("R", scene).plane_pair_estimates
+    after = measure_channel("R", changed).plane_pair_estimates
+    assert after[plane] - before[plane] == pytest.approx(share, abs=0.12)
+    for higher in range(plane + 1, 8):
+        assert after[higher] == before[higher]

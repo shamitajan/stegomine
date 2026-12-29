@@ -248,12 +248,17 @@ def _names(codes) -> str:
     return f"the {', '.join(names[:-1])} and {names[-1]} channels"
 
 
+def statistical_findings(channels: tuple[ChannelStatistics, ...]) -> tuple[Finding, ...]:
+    """The two findings that depend only on pixel statistics."""
+    return _chi_square(channels), _sample_pairs(channels)
+
+
 def interpret(
     channels: tuple[ChannelStatistics, ...], metadata: Metadata, detection: Detection
 ) -> tuple[Finding, ...]:
     payload = _payload(detection)
-    statistical = [_chi_square(channels), _sample_pairs(channels), *_file_structure(metadata)]
-    return tuple([payload, *statistical] if payload else statistical)
+    others = [*statistical_findings(channels), *_file_structure(metadata)]
+    return tuple([payload, *others] if payload else others)
 
 
 @dataclass(frozen=True)

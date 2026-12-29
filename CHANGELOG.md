@@ -5,6 +5,8 @@
 - Payloads can be stored in any 1 to 4 bit planes through the local API, with payload format version
   2. All earlier settings still produce version 1, and images from 1.0.0 still open
 - A chosen seed repeats the same scattered positions. Salt and nonce stay random
+- The API and reports give MSE, PSNR and SSIM for each color channel
+- Experimental sample pair estimates for every bit plane, in the API and JSON reports
 
 ## 1.0.0 (2026-12-28)
 

@@ -52,6 +52,8 @@ class ChannelStatistics:
     chi_square: tuple[ChiPoint, ...]
     sample_pair_estimate: float | None
     """Estimated share of pixels carrying replaced LSBs, or None without a usable solution."""
+    plane_pair_estimates: tuple[float | None, ...]
+    """The same estimate for bits 0 to 7. Experimental above bit 0, so no finding uses it."""
 
 
 def entropy(counts: np.ndarray) -> float:
@@ -116,19 +118,15 @@ def _planes(values: np.ndarray) -> tuple[PlaneStatistics, ...]:
     return tuple(result)
 
 
-def sample_pair_estimate(values: np.ndarray) -> float | None:
-    """Dumitrescu, Wu and Wang's sample pair analysis on horizontal and vertical neighbors."""
-    x = y = z = w = pairs = 0
+def neighbor_pairs(values: np.ndarray) -> np.ndarray:
+    """How often value v follows value u, as a 256 by 256 table, for both directions."""
+    table = np.zeros(256 * 256, dtype=np.int64)
 
     def count(u: np.ndarray, v: np.ndarray) -> None:
-        nonlocal x, y, z, w, pairs
-        even = (v & 1) == 0
-        less, greater = u < v, u > v
-        x += int(np.count_nonzero((even & less) | (~even & greater)))
-        y += int(np.count_nonzero((even & greater) | (~even & less)))
-        z += int(np.count_nonzero(u == v))
-        w += int(np.count_nonzero((u ^ v) == 1))
-        pairs += u.size
+        codes = u.astype(np.uint16)
+        codes <<= 8
+        codes |= v
+        table[:] += np.bincount(codes.reshape(-1), minlength=table.size)
 
     for top in range(0, values.shape[0], _ROWS):
         block = values[top : top + _ROWS]
@@ -136,6 +134,33 @@ def sample_pair_estimate(values: np.ndarray) -> float | None:
         # One row of overlap keeps the vertical pairs that cross a block edge.
         block = values[top : top + _ROWS + 1]
         count(block[:-1], block[1:])
+    return table.reshape(256, 256)
+
+
+def _pair_groups(plane: int) -> tuple[np.ndarray, ...]:
+    """Which value pairs count as x, y, z and w when `plane` is treated as the lowest bit."""
+    u, v = np.indices((256, 256)) >> plane
+    even = (v & 1) == 0
+    less, greater = u < v, u > v
+    return (
+        (even & less) | (~even & greater),
+        (even & greater) | (~even & less),
+        u == v,
+        (u ^ v) == 1,
+    )
+
+
+_PAIR_GROUPS = [_pair_groups(plane) for plane in range(8)]
+
+
+def pair_estimate(table: np.ndarray, plane: int = 0) -> float | None:
+    """Dumitrescu, Wu and Wang's sample pair analysis on horizontal and vertical neighbors.
+
+    The published method covers the lowest bit. A higher plane is examined by ignoring the
+    bits below it, which leaves that plane as the lowest one.
+    """
+    pairs = int(table.sum())
+    x, y, z, w = (int(table[group].sum()) for group in _PAIR_GROUPS[plane])
     a = (w + z) / 2
     b = 2 * x - pairs
     c = y - x
@@ -149,12 +174,18 @@ def sample_pair_estimate(values: np.ndarray) -> float | None:
     return estimate if -1 <= estimate <= 1 else None
 
 
+def sample_pair_estimate(values: np.ndarray) -> float | None:
+    return pair_estimate(neighbor_pairs(values))
+
+
 def measure_channel(name: str, values: np.ndarray) -> ChannelStatistics:
     histogram = np.bincount(values.reshape(-1), minlength=256)
     levels = np.arange(256)
     mean = float((histogram * levels).sum() / values.size)
     variance = float((histogram * (levels - mean) ** 2).sum() / values.size)
     present = np.flatnonzero(histogram)
+    pairs = neighbor_pairs(values)
+    estimates = tuple(pair_estimate(pairs, plane) for plane in range(8))
     return ChannelStatistics(
         channel=name,
         histogram=tuple(histogram.tolist()),
@@ -166,7 +197,8 @@ def measure_channel(name: str, values: np.ndarray) -> ChannelStatistics:
         entropy=entropy(histogram),
         planes=_planes(values),
         chi_square=_chi_curve(values),
-        sample_pair_estimate=sample_pair_estimate(values),
+        sample_pair_estimate=estimates[0],
+        plane_pair_estimates=estimates,
     )
 
 

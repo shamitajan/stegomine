@@ -11,6 +11,7 @@ from stegomine.analysis.findings import (
     PAIR_MAXIMUM,
     PAIR_MINIMUM,
     pair_threshold,
+    statistical_findings,
 )
 from stegomine.analysis.statistics import measure
 from stegomine.core.image import load_png
@@ -138,3 +139,10 @@ def test_summary_names_the_strongest_evidence():
     assert level(stego, b"PK") == "confirmed"
     ordinary = analyze(load_png(png_bytes(plain))).summary
     assert "does not rule it out" in ordinary.text
+
+
+def test_statistical_findings_ignore_the_header():
+    channels = measure(embed(photo(), random_file(14_000), EmbedSettings()))
+    found = statistical_findings(channels)
+    assert [item.id for item in found] == ["chi_square", "sample_pairs"]
+    assert found[0].level == "anomaly"

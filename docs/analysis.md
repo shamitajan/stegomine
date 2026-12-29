@@ -55,6 +55,13 @@ the threshold is `50 ÷ √pixels`, kept between 5% and 25%.
 - **Weakness:** often has no solution when nearly every lowest bit was replaced, and is less
   accurate for data stored in order.
 
+### Estimates for higher bit planes (experimental)
+
+The published method covers only the lowest bit, and so do both findings above. For bits 1 to 7,
+STEGOMINE ignores the bits below the examined one and applies the same calculation. The API and
+JSON reports give these values as `plane_pair_estimates`. They have no threshold and never cause a
+finding.
+
 ## Evaluation
 
 The rules were set with one part of an image collection and measured on another part that was not
@@ -112,6 +119,7 @@ On Windows, use `.venv\Scripts\python.exe`.
 - **PSNR:** `10·log10(255² / MSE)` in decibels. Infinite for identical pixels.
 - **SSIM:** Wang and others (2004), with an 11 × 11 Gaussian window, σ = 1.5, averaged over the
   three channels without the 5-pixel border. There is no result when a side is under 11 pixels.
+- **By channel:** MSE, PSNR and SSIM of red, green and blue on their own.
 - **Changed pixels view:** marks every pixel that differs, however small the change.
 - **Amplified view:** the absolute difference in each channel, multiplied by the largest whole
   number that keeps every value within 255.

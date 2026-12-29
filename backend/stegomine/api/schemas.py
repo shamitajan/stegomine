@@ -48,6 +48,12 @@ class RegionOut(Out):
     height: int
 
 
+class ChannelQualityOut(Out):
+    mse: float
+    psnr: float | None
+    ssim: float | None
+
+
 class ComparisonOut(Out):
     mse: float
     psnr: float | None = Field(description="Decibels. Null when the images are identical.")
@@ -59,6 +65,7 @@ class ComparisonOut(Out):
     max_difference: int
     changed_region: RegionOut | None
     changed_bits: dict[str, list[int]] = Field(description="Changed pixels in bits 0 to 7.")
+    channels: dict[str, ChannelQualityOut]
 
     @classmethod
     def of(cls, comparison: Comparison) -> ComparisonOut:
@@ -199,6 +206,9 @@ class ChannelOut(Out):
     planes: list[PlaneOut]
     chi_square: list[ChiPointOut]
     sample_pair_estimate: float | None
+    plane_pair_estimates: list[float | None] = Field(
+        description="Experimental estimates for bits 0 to 7. No finding uses them above bit 0."
+    )
 
 
 class ChunkOut(Out):

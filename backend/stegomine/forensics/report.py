@@ -406,6 +406,19 @@ def _comparison_section(data: dict[str, Any]) -> list[str]:
                 ("SSIM", "No result" if data["ssim"] is None else f"{data['ssim']:.6f}"),
             ]
         ),
+        "<h3>Quality by channel</h3>",
+        _table(
+            ["Channel", "MSE", "PSNR", "SSIM"],
+            [
+                [
+                    CHANNEL_NAMES[name],
+                    f"{item['mse']:.6g}",
+                    "Infinite" if item["psnr"] is None else f"{item['psnr']:.2f} dB",
+                    "No result" if item["ssim"] is None else f"{item['ssim']:.6f}",
+                ]
+                for name, item in data["channels"].items()
+            ],
+        ),
         "<h3>Changed pixels by bit</h3>",
         _table(
             ["Channel", *(f"Bit {bit}" for bit in range(8))],

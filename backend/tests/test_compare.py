@@ -92,3 +92,31 @@ def test_ssim_matches_the_published_definition(monkeypatch):
 def test_ssim_limits():
     assert compare(photo(), photo()).ssim == 1
     assert compare(noise(10, 40), noise(10, 40, seed=8)).ssim is None
+
+
+def test_quality_by_channel():
+    first = np.zeros((20, 20, 3), dtype=np.uint8)
+    second = first.copy()
+    second[0, 0] = [3, 4, 0]
+    second[1, 1] = [0, 3, 0]
+    channels = compare(first, second).channels
+    assert [channels[name].mse for name in "RGB"] == [9 / 400, 25 / 400, 0]
+    assert channels["G"].psnr == pytest.approx(10 * math.log10(65025 / (25 / 400)))
+    assert channels["B"].psnr is None
+    assert channels["B"].ssim == 1
+
+
+def test_channels_agree_with_the_overall_figures():
+    first = photo(320, 600)
+    second = first ^ (noise(320, 600) & np.uint8([1, 3, 7]))
+    result = compare(first, second)
+    values = result.channels.values()
+    assert result.mse == pytest.approx(sum(item.mse for item in values) / 3)
+    assert result.ssim == pytest.approx(sum(item.ssim for item in values) / 3, abs=1e-6)
+    assert result.channels["R"].ssim > result.channels["G"].ssim > result.channels["B"].ssim
+
+
+def test_channel_quality_limits():
+    same = compare(photo(), photo()).channels["R"]
+    assert (same.mse, same.psnr, same.ssim) == (0, None, 1)
+    assert compare(noise(10, 40), noise(10, 40, seed=8)).channels["R"].ssim is None
