@@ -10,6 +10,7 @@ from stegomine.analysis.weighted import (
     CLASS_VARIANCE,
     PLANES,
     _share,
+    contradicts,
     weight_constant,
     weighted,
 )
@@ -232,3 +233,67 @@ def test_ordinary_rows_are_scanned_once(monkeypatch):
     assert len(scans) == 1
     weighted(replaced(values, 0, 0.01))
     assert len(scans) == 3
+
+
+@pytest.mark.parametrize("plane", [0, 1, 5])
+def test_flat_tiles_are_counted_with_their_changes(plane):
+    y, x = np.mgrid[0:70, 0:90]
+    values = np.where((x // 15 + y // 14) % 2, 90, 130).astype(np.uint8)
+    values = replaced(values, plane, 0.05, seed=b"12345678")
+    flat = changed = 0
+    for row in range(0, 68, 4):
+        for column in range(0, 88, 4):
+            tile = set(values[row : row + 4, column : column + 4].reshape(-1).tolist())
+            flat += len(tile) == 1
+            changed += len(tile) == 2 and min(tile) ^ max(tile) == 1 << plane
+    found = weighted(values).planes
+    assert (found[plane].flat, found[plane].flat_changed) == (flat, changed)
+    assert changed > 10
+    assert [item.flat_changed for item in found if item.plane != plane] == [0] * (PLANES - 1)
+
+
+@pytest.mark.parametrize(
+    "flat, changed, share, parts, expected",
+    [
+        (39, 0, 0.9, 1, False),
+        (40, 0, 0.9, 1, True),
+        (17, 0, 0.9, 8, True),
+        (4, 0, 0.9, 8, False),
+        # With 10% of the bits replaced, 56% of the tiles change, and an eighth of that is 70.
+        (950, 50, 0.1, 1, True),
+        (935, 65, 0.1, 1, False),
+        (440, 560, 0.1, 1, False),
+    ],
+)
+def test_flat_tiles_need_enough_evidence(flat, changed, share, parts, expected):
+    assert contradicts(flat, changed, share, parts) == expected
+
+
+@pytest.mark.parametrize("share", [0.03, 0.1, 0.25, 0.5, 1])
+@pytest.mark.parametrize("planes", [(0,), (3,), (0, 1, 2)])
+@pytest.mark.parametrize("seed", [b"12345678", b"abcdefgh", b"stegomin"])
+def test_scattered_data_always_shows_in_flat_tiles(share, planes, seed):
+    """The application scatters data in a regular pattern, which must not hide the changes."""
+    y, x = np.mgrid[0:480, 0:640]
+    pixels = np.where((x // 40 + y // 30) % 2, 100, 141).astype(np.uint8)
+    pixels = np.dstack([pixels] * 3)
+    samples = pixels.reshape(-1)
+    size = int(samples.size * share)
+    data = np.random.default_rng(9).bytes(size * len(planes) // 8)
+    write(samples, data, planes, Placement(0, samples.size, seed))
+    found = weighted(pixels[:, :, 1]).planes
+    for plane in planes:
+        # One color alone can hide the data from the estimate, and then nothing is reported.
+        if found[plane].estimate > 0.03:
+            assert not contradicts(found[plane].flat, found[plane].flat_changed, share)
+        # A plane without data next to them is contradicted when its estimate is as high.
+    if share < 0.5:
+        assert contradicts(found[5].flat, found[5].flat_changed, 0.5)
+
+
+@pytest.mark.parametrize("height", [3, 4, 5, 22, 67, 130])
+@pytest.mark.parametrize("width", [3, 5, 40])
+def test_rows_below_the_last_whole_tile_are_allowed(height, width):
+    values = np.full((height, width), 90, np.uint8)
+    values[-3:] = np.random.default_rng(1).integers(80, 100, (3, width))
+    assert len(weighted(values).planes) == PLANES

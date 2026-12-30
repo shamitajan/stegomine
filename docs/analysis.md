@@ -54,7 +54,7 @@ are extensions made and measured here.
 - **No result:** nearly every pixel is black or white, or the image is so small or noisy that the
   standard error is above 25%.
 - **Strength:** scattered data and full planes, also in planes 1 to 5.
-- **Weakness:** drawings, screenshots and repeated patterns give false alarms. The correction assumes
+- **Weakness:** drawings and repeated patterns can give false alarms. The correction assumes
   that pixels are replaced independently. STEGOMINE's own scattered placement is a regular pattern, so
   estimates in planes 3 and above can be 10 points or more from the truth when a quarter or more of
   the plane is filled.
@@ -140,6 +140,24 @@ The check looks at how the impossible colors are distributed:
 The check shows that values were changed after the picture was opened from JPEG. It does not show why. Drawing
 or retouching single pixels has the same effect.
 
+## When the picture speaks against an alarm
+
+Texture, drawing programs and noise can raise the estimates above without hidden data. Three checks compare
+an alarm of these four tests with the picture itself. An alarm that they contradict becomes **Mixed signals**,
+and the finding names the reason.
+
+- **Areas of one color:** replaced bits are visible at once where a tile of 4 by 4 pixels had a single value.
+  With a share `p` of replaced bits, `1 - (1 - p/2)^16` of these tiles then hold a second value that differs only
+  in this plane. The alarm is withdrawn when less than an eighth of that is found, with an allowance for
+  chance, among at least 40 tiles. For data in order, this must hold in 80% of the rows of the run.
+- **Colors of a JPEG file:** when the picture was opened from a JPEG file and has none of the impossible colors
+  described above, no value was changed. At least half of the pixels must be free of the values 0 and 255.
+- **At most 256 colors:** coarse steps between few colors look like replaced bits. Real data creates pairs of
+  colors that differ in one bit. The alarm is withdrawn when less than 30% of the colors have such a twin.
+
+The price: data is reported only as mixed signals when a program avoided the areas of one color, or chose only
+colors that JPEG can produce. A few pictures with small payloads also change from an alarm to mixed signals.
+
 ### Estimates for higher bit planes (experimental)
 
 For bits 1 to 7, STEGOMINE ignores the bits below the examined one and applies the same calculation.
@@ -176,7 +194,7 @@ raised the false alarms from 4.0% to 23.8% for small photographs, from 0.8% to 1
 So the five pixel tests give **No result** for palette images and say why. Histograms, bit planes, the search
 for readable data and all file checks still apply. If they find nothing, the summary says "Pixels not
 examined" instead of "Nothing unusual found". A picture that was reduced to 256 colors and then saved as RGB
-is not recognized and can still raise false alarms.
+is still examined, but its few colors can withdraw an alarm, as described above.
 
 ## Transparency
 

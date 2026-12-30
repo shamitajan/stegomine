@@ -27,6 +27,7 @@ _TOLERANCE = 0.02
 _ROWS = 256
 _THREADS_FROM = 2_000_000
 TILES = 8
+FEW = 256
 
 
 @cache
@@ -95,6 +96,11 @@ class ColorCheck:
     """How much the share of impossible colors differs between parts of the picture, beyond chance.
     0 is perfectly even. None when there are too few to compare."""
     run: Run | None
+    distinct: int | None = None
+    """Number of different colors, or None when there are more than 256."""
+    twins: tuple[float, ...] = ()
+    """For planes 0 to 5, the share of these colors that differ from another one only in this bit
+    of one channel. Bits that are written into a picture with few colors create such twins."""
 
     @property
     def colored(self) -> int:
@@ -107,16 +113,19 @@ class ColorCheck:
         return self.impossible / max(1, self.checked - self.gray)
 
 
+def _place(rgb: np.ndarray) -> np.ndarray:
+    place = rgb[:, :, 0].astype(np.uint32)
+    for channel in (1, 2):
+        place <<= 8
+        place |= rgb[:, :, channel]
+    return place
+
+
 def _flags(rgb: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     red, green, blue = (rgb[:, :, index] for index in range(3))
     # 0 and 255 become 255 and 254, so one comparison finds both.
     usable = (red - np.uint8(1) < 254) & (green - np.uint8(1) < 254) & (blue - np.uint8(1) < 254)
-    place = red.astype(np.uint32)
-    place <<= 8
-    place |= green
-    place <<= 8
-    place |= blue
-    bad = ~possible_colors()[place]
+    bad = ~possible_colors()[_place(rgb)]
     bad &= usable
     return usable, bad, usable & (red == green) & (green == blue)
 
@@ -224,6 +233,23 @@ def _run(rgb: np.ndarray, usable: np.ndarray, bad: np.ndarray, gray: np.ndarray)
     )
 
 
+def _few_colors(rgb: np.ndarray) -> tuple[int | None, tuple[float, ...]]:
+    """The number of colors when there are at most 256, and the share of twins among them."""
+    # Nearly every photograph has more colors in a few of its rows, which saves the long way.
+    if len(np.unique(_place(rgb[:: max(1, len(rgb) // 8)]))) > FEW:
+        return None, ()
+    seen = np.zeros(1 << 24, bool)
+    for top in range(0, len(rgb), _ROWS):
+        seen[_place(rgb[top : top + _ROWS])] = True
+        if np.count_nonzero(seen) > FEW:
+            return None, ()
+    colors = np.flatnonzero(seen)
+    return len(colors), tuple(
+        max(float(seen[colors ^ (1 << shift + plane)].mean()) for shift in (0, 8, 16))
+        for plane in range(6)
+    )
+
+
 def check_colors(rgb: np.ndarray) -> ColorCheck:
     rows, columns = rgb.shape[:2]
     parts = np.linspace(0, columns, TILES + 1).round().astype(int)
@@ -251,6 +277,7 @@ def check_colors(rgb: np.ndarray) -> ColorCheck:
         np.stack([a[top:end].sum(axis=0) for top, end in zip(edges[:-1], edges[1:], strict=True)])
         for a in (usable, bad)
     ]
+    distinct, twins = _few_colors(rgb)
     return ColorCheck(
         pixels=rows * columns,
         checked=checked,
@@ -258,4 +285,6 @@ def check_colors(rgb: np.ndarray) -> ColorCheck:
         gray=int(gray.sum()),
         unevenness=_unevenness(*tiles) if checked else None,
         run=_run(rgb, usable, bad, gray),
+        distinct=distinct,
+        twins=twins,
     )

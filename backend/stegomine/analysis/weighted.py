@@ -19,7 +19,7 @@ figures.
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
 
 import numpy as np
 
@@ -33,6 +33,11 @@ BANDS = 64
 # A short run of strips is examined again in finer steps when it stands out by so many standard
 # errors and so large a share. Data that fills only a part of a strip is too weak otherwise.
 FINER, LOOK_STRIPS, LOOK_STRENGTH, LOOK_SHARE = 4, 4, 4.0, 0.1
+# Flat tiles contradict an estimate when they show less than this part of the expected changes.
+TILE, FLAT_TILES, FLAT_SHARE = 4, 40, 0.125
+# From this estimate on, a plane may hold data together with others.
+FILLED = 0.03
+_SETS = 1 << PLANES
 
 # Pixels are sorted into classes by the variance of their neighbors, three for each doubling of
 # variance + 5. All pixels of a class have the weight of its middle.
@@ -53,6 +58,10 @@ _USABLE_PLANES = np.array(
 )
 
 
+# These figures support a verdict. Files with experiments keep the fields that they always had.
+NOT_EXPORTED = {"exported": False}
+
+
 def weight_constant(plane: int) -> float:
     """The published constant is 5. Random bits in a plane add a variance of 4^plane / 4."""
     return max(5.0, 0.75 * 4**plane)
@@ -70,6 +79,8 @@ class Stretch:
     """Estimated share of replaced bits within the run and in all other rows."""
     strength: float
     """Difference between the two, in standard errors."""
+    untouched: float = field(default=0.0, metadata=NOT_EXPORTED)
+    """Share of the run whose flat tiles show no change of this plane."""
 
 
 @dataclass(frozen=True)
@@ -82,6 +93,10 @@ class WeightedPlane:
     bands: tuple[float | None, ...]
     """The estimate for equal strips of the image, from top to bottom."""
     stretch: Stretch | None
+    flat: int = field(default=0, metadata=NOT_EXPORTED)
+    flat_changed: int = field(default=0, metadata=NOT_EXPORTED)
+    """Tiles of 4 by 4 pixels with one value, and those that differ in this plane and in no plane
+    that looks ordinary. Replaced bits turn the first kind into the second."""
 
 
 @dataclass(frozen=True)
@@ -221,8 +236,55 @@ def _strongest(sums: np.ndarray, whole: np.ndarray) -> _Rows | None:
     return _Rows(int(first[best]), int(last[best]), float(strength[best]))
 
 
+def flat_tiles(values: np.ndarray) -> np.ndarray:
+    """Tiles for each row of tiles and each set of planes 0 to 5 whose bits differ within the tile.
+    The set is a number with one bit for each plane, and 0 stands for tiles with a single value.
+    Tiles that differ in higher planes are left out."""
+    rows, columns = (size // TILE for size in values.shape)
+    lines = values[: rows * TILE, : columns * TILE].reshape(rows, TILE, columns * TILE)
+    either = np.bitwise_or.reduce(lines, axis=1).reshape(rows, columns, TILE)
+    both = np.bitwise_and.reduce(lines, axis=1).reshape(rows, columns, TILE)
+    differ = np.bitwise_or.reduce(either, axis=2) ^ np.bitwise_and.reduce(both, axis=2)
+    place = np.arange(rows)[:, None] * _SETS + differ
+    return np.bincount(place[differ < _SETS], minlength=rows * _SETS).reshape(rows, _SETS)
+
+
+def _changed(tiles: np.ndarray, plane: int, others: int) -> np.ndarray:
+    """For each row, tiles with one value, and tiles that differ in this plane and at most in the
+    given other planes. Data that fills several planes changes them together."""
+    sets = np.arange(_SETS)
+    mine = (sets >> plane & 1 == 1) & (sets & ~(others | 1 << plane) == 0)
+    return np.stack((tiles[:, 0], tiles[:, mine].sum(axis=1)), axis=1)
+
+
+def _untouched(rows: np.ndarray, share: float) -> float:
+    """Share of eight parts of these rows of tiles whose flat tiles lack the expected changes."""
+    if not len(rows):
+        return 0.0
+    parts = np.unique(np.linspace(0, len(rows), 9).round().astype(int))
+    total = np.concatenate((np.zeros((1, 2), np.int64), np.cumsum(rows, axis=0)))
+    found = np.diff(total[parts], axis=0).tolist()
+    return sum(contradicts(flat, changed, share, 8) for flat, changed in found) / len(found)
+
+
+def contradicts(flat: int, changed: int, share: float, parts: int = 1) -> bool:
+    """Whether far fewer flat tiles hold changes than this share of replaced bits causes.
+
+    Half of the replaced bits differ. Less than an eighth of the expected tiles must be changed,
+    also when chance hid some. `parts` lowers the number of tiles that is needed.
+    """
+    tiles = flat + changed
+    expected = 1 - (1 - min(1.0, max(0.0, share)) / 2) ** TILE**2
+    limit = FLAT_SHARE * expected * tiles
+    return tiles >= FLAT_TILES / parts and changed + 2 * math.sqrt(changed + 1) < limit
+
+
 def _stretch(
-    sums: np.ndarray, whole: np.ndarray, edges: np.ndarray, run: _Rows, rows: int
+    sums: np.ndarray,
+    whole: np.ndarray,
+    edges: np.ndarray,
+    run: _Rows,
+    rows: int,
 ) -> tuple[Stretch, float] | None:
     """Describe a run of strips.
 
@@ -255,6 +317,27 @@ def _finer(edges: np.ndarray, run: _Rows) -> np.ndarray:
     around = edges[max(0, run.first - 1) : run.last + 2]
     steps = np.arange(len(around) * FINER - FINER + 1) / FINER
     return np.unique(np.interp(steps, np.arange(len(around)), around).round().astype(int))
+
+
+def _with_tiles(values: np.ndarray, planes: list[WeightedPlane]) -> tuple[WeightedPlane, ...]:
+    """Add what the flat tiles say about each plane."""
+    tiles = flat_tiles(values)
+    others = sum(
+        1 << item.plane
+        for item in planes
+        if (item.estimate or 0) > FILLED or (item.stretch and item.stretch.inside > 0.5)
+    )
+    result = []
+    for item in planes:
+        rows = _changed(tiles, item.plane, others)
+        flat, changed = rows.sum(axis=0).tolist()
+        stretch = item.stretch
+        if stretch:
+            top, bottom = (int(edge * len(values)) // TILE for edge in (stretch.start, stretch.end))
+            share = _untouched(rows[top : bottom + 1], stretch.inside)
+            stretch = replace(stretch, untouched=share)
+        result.append(replace(item, flat=flat, flat_changed=changed, stretch=stretch))
+    return tuple(result)
 
 
 def weighted(values: np.ndarray) -> Weighted:
@@ -306,4 +389,4 @@ def weighted(values: np.ndarray) -> Weighted:
     weight = 1 / (weight_constant(0) + CLASS_VARIANCE)
     pixels, _, squared = tables.values.sum(axis=(0, 3))
     residual = float((squared * weight).sum() / (pixels * weight).sum() / 16)
-    return Weighted(residual, tuple(planes))
+    return Weighted(residual, _with_tiles(values, planes))

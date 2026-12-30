@@ -152,3 +152,23 @@ def test_analysis_reports_the_figures():
     assert result.colors.impossible == 0
     assert result.colors.checked == 320 * 240
     assert "impossible_colors" in {item.id for item in result.findings}
+
+
+def test_few_colors_are_counted_with_their_twins():
+    assert check_colors(photo()).distinct is None
+    pixels = np.full((40, 60, 3), (100, 100, 100), np.uint8)
+    pixels[:10] = (108, 100, 100)
+    pixels[10:15] = (180, 7, 31)
+    found = check_colors(pixels)
+    assert found.distinct == 3
+    # Only the first two differ in a single bit, bit 3 of red.
+    assert found.twins == pytest.approx((0, 0, 0, 2 / 3, 0, 0))
+
+
+@pytest.mark.parametrize("count", [256, 257])
+def test_the_limit_for_few_colors(count):
+    pixels = np.zeros((600, 60, 3), np.uint8)
+    pixels[:, :, 1] = 9
+    pixels.reshape(-1, 3)[-count:, 0] = np.arange(count) % 256
+    pixels[-1, -1] = (7, 7, 7) if count == 257 else (255, 9, 0)
+    assert check_colors(pixels).distinct == (256 if count == 256 else None)

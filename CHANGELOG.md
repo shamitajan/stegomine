@@ -8,9 +8,13 @@
   for pictures that were resized, recolored or never stored as JPEG
 - **Small payloads in order:** rows that stand out are measured again in finer steps, so data that fills
   about 1% of a plane is noticed in most photographs
+- **Fewer false alarms:** an alarm becomes mixed signals when the picture itself speaks against it, because
+  areas of one color are untouched, the exact colors of a JPEG file are kept, or there are only a few colors.
+  The finding names the reason
 
 ### Playground
-- The new test is part of every run and of the exports. Older exports still open
+- The new test is part of every run and of the exports. Older exports still open. Repeating one from 1.2.0 or
+  1.3.0 can name "Replaced bits" as different, because short runs of rows are now measured in finer steps
 
 ### Benchmark
 - 2,488 new images in two new sets, cases for LSB matching in order, and views for resized and recolored

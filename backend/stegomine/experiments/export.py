@@ -218,7 +218,11 @@ AnyExperiment = ExportedExperimentV1 | ExportedExperiment
 def _plain(item: Any) -> Any:
     """Turn engine results into the plain values that a JSON file holds."""
     if hasattr(item, "__dataclass_fields__"):
-        return {name: _plain(getattr(item, name)) for name in item.__dataclass_fields__}
+        return {
+            name: _plain(getattr(item, name))
+            for name, field in item.__dataclass_fields__.items()
+            if field.metadata.get("exported", True)
+        }
     if isinstance(item, dict):
         return {key: _plain(value) for key, value in item.items()}
     if isinstance(item, (list, tuple)):

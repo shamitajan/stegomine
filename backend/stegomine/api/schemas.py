@@ -268,6 +268,9 @@ class ColorsOut(Out):
     run: RunOut | None = Field(
         description="The run of pixels, in reading order, that holds most of them."
     )
+    distinct: int | None = Field(
+        description="Number of different colors. Null when there are more than 256."
+    )
 
 
 class ChunkOut(Out):

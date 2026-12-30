@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from itertools import combinations
 from typing import Literal
 
@@ -20,7 +20,7 @@ from .metadata import Metadata
 from .statistics import ChannelStatistics
 from .structure import LARGE_BYTES, PixelData, SectionNote
 from .transparency import Transparency
-from .weighted import PLANES, Stretch, WeightedPlane
+from .weighted import PLANES, Stretch, WeightedPlane, contradicts
 
 # confirmed: a valid STEGOMINE header, checked by signature, checksum and field rules.
 # suspected: the file holds bytes that could be hidden data, and they can be pointed at.
@@ -72,6 +72,11 @@ RUN_COUNT, RUN_INSIDE, RUN_OUTSIDE, RUN_EVENNESS = 16, 0.25, 0.002, 0.5
 RUN_CALM = 0.75
 # Pixels between the end of the run and the side of the picture.
 RUN_MARGIN = 16
+# At least this share of the rows must have flat tiles without changes to withdraw an alarm.
+UNTOUCHED = 0.8
+# At most 256 colors make coarse steps that look like replaced bits. Hidden bits would have added
+# colors that differ from others in one bit, so at least this share of them would have such a twin.
+TWINS = 0.3
 
 NOTICE = (
     "These are statistical indicators, not proof. Ordinary images can trigger them, "
@@ -293,6 +298,20 @@ def _everywhere(item: WeightedPlane) -> float:
     return min(item.estimate, item.stretch.outside) if item.stretch else item.estimate
 
 
+FLAT_NOTE = "areas of one color do not hold the changes this would cause"
+
+
+def _flat_tiles_disagree(
+    channels: tuple[ChannelStatistics, ...], names: Iterable[str], plane: int, shares: list[float]
+) -> bool:
+    """Whether the flat tiles of these channels speak against scattered data in the plane."""
+    planes = [item.weighted.planes[plane] for item in channels if item.channel in names]
+    share = min(1.0, max(SHARE_LIMIT, sum(shares) / len(shares)))
+    return contradicts(
+        sum(item.flat for item in planes), sum(item.flat_changed for item in planes), share
+    )
+
+
 def _shares(channels: Iterable[ChannelStatistics], plane: int) -> str:
     return ", ".join(
         f"{_name(item)} {_percent(min(1.0, max(0.0, item.weighted.planes[plane].estimate)))}"
@@ -306,7 +325,8 @@ def _replaced_bits(channels: tuple[ChannelStatistics, ...]) -> Finding:
         f"Reported as an anomaly when two channels of a bit plane are above {_percent(SHARE_LIMIT)}"
         ", also without the rows that stand out most, or one channel of planes 0 to 4 is above "
         "twice that limit. The limit is higher for small and noisy images. Reported as mixed when "
-        "only some rows are above it, or one channel of plane 5."
+        "only some rows are above it, or one channel of plane 5, or when the picture itself speaks "
+        "against it."
     )
     parts = (
         "Predicts each pixel from its neighbors and estimates how many bits of planes 0 to 5 were "
@@ -329,7 +349,11 @@ def _replaced_bits(channels: tuple[ChannelStatistics, ...]) -> Finding:
             if _everywhere(results[name]) > ONE_CHANNEL * _limit(results[name])
         ]
         if len(above) >= 2 or (alone and plane < ONE_CHANNEL_PLANES):
-            places.append(Place(plane, tuple(above)))
+            shares = [_everywhere(results[name]) for name in above]
+            if _flat_tiles_disagree(channels, above, plane, shares):
+                partial.append(f"plane {plane}: {_shares(channels, plane)}, but {FLAT_NOTE}")
+            else:
+                places.append(Place(plane, tuple(above)))
         elif alone:
             partial.append(f"plane {plane}: {_shares(channels, plane)}, but only in one channel")
         elif sum(result.estimate > _limit(result) for result in results.values()) >= 2:
@@ -365,8 +389,9 @@ def _overlap(first: Stretch, second: Stretch) -> float:
     return shared / (max(first.end, second.end) - min(first.start, second.start))
 
 
-def _rows(channels: tuple[ChannelStatistics, ...], plane: int) -> Place | None:
-    """The rows of one plane that look as if data were stored there in order."""
+def _rows(channels: tuple[ChannelStatistics, ...], plane: int) -> tuple[Place, bool] | None:
+    """The rows of one plane that look as if data were stored there in order, and whether the flat
+    tiles in them agree."""
     results = {item.channel: item.weighted.planes[plane] for item in channels}
     found = {name: r.stretch for name, r in results.items() if _stands_out(r, ROWS)}
     pairs = [
@@ -390,14 +415,16 @@ def _rows(channels: tuple[ChannelStatistics, ...], plane: int) -> Place | None:
         chosen = names = [max(alone, key=lambda name: found[name].strength)]
     start = sum(found[name].start for name in chosen) / len(chosen)
     end = sum(found[name].end for name in chosen) / len(chosen)
-    return Place(plane, tuple(names), start, end)
+    agree = min(found[name].untouched for name in names) < UNTOUCHED
+    return Place(plane, tuple(names), start, end), agree
 
 
 def _data_in_order(channels: tuple[ChannelStatistics, ...]) -> Finding:
     rule = (
         f"Reported as an anomaly when more than {_percent(ROWS.inside)} of the bits look replaced "
         "in one run of rows, clearly less elsewhere, and two channels agree on the rows. One "
-        f"channel alone needs {_percent(ROWS_ONE_CHANNEL.inside)}."
+        f"channel alone needs {_percent(ROWS_ONE_CHANNEL.inside)}. Reported as mixed when the "
+        "picture itself speaks against it."
     )
     parts = (
         "Compares every run of rows with the rest of the image. Programs that fill an image from "
@@ -410,17 +437,20 @@ def _data_in_order(channels: tuple[ChannelStatistics, ...]) -> Finding:
     ):
         reason = "Too few rows can be compared"
         return Finding("data_in_order", "no_result", title, reason, rule, *parts)
-    places = tuple(
-        place for plane in range(PLANES) if (place := _rows(channels, plane)) is not None
-    )
-    if not places:
+    found = [rows for plane in range(PLANES) if (rows := _rows(channels, plane)) is not None]
+    if not found:
         return Finding("data_in_order", "ordinary", title, "No such rows found", rule, *parts)
+    supported = tuple(place for place, agree in found if agree)
+    places = supported or tuple(place for place, _ in found)
     measured = "; ".join(
         f"plane {place.plane}: rows from {_percent(place.start)} to {_percent(place.end)} of the "
         f"height, in {_names(place.channels)}"
         for place in places
     )
     measured = measured[0].upper() + measured[1:]
+    if not supported:
+        measured += f", but {FLAT_NOTE}"
+        return Finding("data_in_order", "mixed", title, measured, rule, *parts)
     return Finding("data_in_order", "anomaly", title, measured, rule, *parts, places)
 
 
@@ -645,19 +675,52 @@ def _transparency(found: Transparency) -> Finding:
     )
 
 
+def _withdrawn(finding: Finding, note: str) -> Finding:
+    """An alarm that the picture itself speaks against is only a mixed signal."""
+    if finding.level != "anomaly":
+        return finding
+    return replace(finding, level="mixed", measured=f"{finding.measured}, {note}", places=())
+
+
+def _lowest_plane_in_flat_tiles(
+    channels: tuple[ChannelStatistics, ...], chi: Finding, pairs: Finding
+) -> tuple[Finding, Finding]:
+    """The two older tests read only plane 0 and expect data in every channel."""
+    names = [item.channel for item in channels]
+    estimates = [item.weighted.planes[0].estimate or 0.0 for item in channels]
+    shares = [item.sample_pair_estimate or 0.0 for item in channels]
+    if _flat_tiles_disagree(channels, names, 0, estimates):
+        chi = _withdrawn(chi, f"but {FLAT_NOTE}")
+    if _flat_tiles_disagree(channels, names, 0, shares):
+        pairs = _withdrawn(pairs, f"but {FLAT_NOTE}")
+    return chi, pairs
+
+
 def statistical_findings(
     channels: tuple[ChannelStatistics, ...], colors: ColorCheck, *, palette: bool = False
 ) -> tuple[Finding, ...]:
     """The findings that depend only on the pixels."""
     if palette:
         return _palette_findings()
-    return (
-        _replaced_bits(channels),
-        _data_in_order(channels),
-        _chi_square(channels),
-        _sample_pairs(channels),
-        _impossible_colors(colors),
-    )
+    replaced, order = _replaced_bits(channels), _data_in_order(channels)
+    chi, pairs = _chi_square(channels), _sample_pairs(channels)
+    jpeg = _impossible_colors(colors)
+    # Data in order leaves the flat tiles of the other rows alone, so they say nothing then.
+    if order.level != "anomaly":
+        chi, pairs = _lowest_plane_in_flat_tiles(channels, chi, pairs)
+    findings = [replaced, order, chi, pairs]
+    if colors.distinct is not None:
+        note = f"but the picture has only {colors.distinct} colors, and coarse steps look the same"
+        findings = [
+            item
+            if any(colors.twins[place.plane] >= TWINS for place in item.places or [Place(0, ())])
+            else _withdrawn(item, note)
+            for item in findings
+        ]
+    if jpeg.level == "ordinary" and colors.checked >= colors.pixels / 2:
+        note = "but the picture has no colors that such changes would create in a JPEG picture"
+        findings = [_withdrawn(item, note) for item in findings]
+    return (*findings, jpeg)
 
 
 def interpret(

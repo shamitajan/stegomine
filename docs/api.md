@@ -60,6 +60,11 @@ produce:
 | `gray` | Checked pixels with three equal values. Every gray is possible |
 | `unevenness` | How much the share differs between parts of the picture, 0 when even. Null when there are too few to tell |
 | `run` | The run of pixels that holds most of them: `start` and `end` as shares of the height, the share `inside` and `outside`, and `count`. Null when there is none |
+| `distinct` | Number of different colors, or null when there are more than 256 |
+
+JSON reports also hold how the areas of one color speak for or against an alarm: `flat` and `flat_changed` in
+each plane count tiles of 4 by 4 pixels with one value and those that differ in this plane, and `untouched`
+in `stretch` is the share of its rows without such changes.
 
 Since 1.3.0 `analyze` and JSON reports also give:
 

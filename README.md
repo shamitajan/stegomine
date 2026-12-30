@@ -137,8 +137,7 @@ see that an encrypted one is present.
 - LSB matching, which adds or subtracts 1, and data in planes 6 and 7 are found only in pictures that kept
   their exact pixels since they were opened from a color JPEG file. In other pictures they are missed, and
   so are most payloads that fill about 1% of a plane.
-- Drawings, screenshots, repeated patterns, pictures of noise and pictures reduced to 256 colors can
-  give false alarms.
+- Artwork, repeated patterns and pictures of noise can give false alarms.
 - The transparency channel is shown and measured, but nothing in it raises an alarm except readable data.
 - Pixel tests give no result for palette images, because they raised too many false alarms there.
 - STEGOMINE 1.0.0 finds nothing in images that use other bit planes than the lowest ones.

@@ -4,7 +4,8 @@ from dataclasses import replace
 
 import numpy as np
 import pytest
-from conftest import PASSWORD, noise, photo, png_bytes, with_chunks
+from conftest import PASSWORD, from_jpeg, noise, photo, png_bytes, with_chunks
+from PIL import Image
 
 from stegomine.analysis.analyze import analyze
 from stegomine.analysis.colors import check_colors
@@ -16,6 +17,7 @@ from stegomine.analysis.findings import (
     statistical_findings,
 )
 from stegomine.analysis.statistics import measure
+from stegomine.analysis.weighted import Stretch
 from stegomine.core.image import load_png
 from stegomine.stego import container, lsb
 from stegomine.stego.container import Payload, PayloadType
@@ -272,3 +274,78 @@ def test_least_significant_bit_matching_is_not_claimed_without_a_jpeg_origin():
     change = np.random.default_rng(3).integers(-1, 2, pixels.shape)
     found = statistical(np.clip(pixels + change, 0, 255).astype(np.uint8))
     assert found["replaced_bits"].level == "ordinary"
+
+
+def drawing(width=480, height=360):
+    """Areas of one color with diagonal lines, below a textured area with many colors."""
+    y, x = np.mgrid[0:height, 0:width]
+    pixels = np.full((height, width, 3), (236, 233, 216), np.uint8)
+    pixels[(x // 60 + y // 45) % 2 == 0] = (120, 150, 190)
+    pixels[(x + y) % 24 == 0] = (20, 40, 90)
+    pixels[: height // 6] = np.random.default_rng(5).integers(90, 110, (height // 6, width, 3))
+    return pixels
+
+
+def with_estimate(channels, share, plane=0):
+    """The same picture as if texture had raised the estimate of one plane."""
+
+    def one(channel):
+        planes = list(channel.weighted.planes)
+        planes[plane] = replace(planes[plane], estimate=share, error=0.001, stretch=None)
+        return replace(channel, weighted=replace(channel.weighted, planes=tuple(planes)))
+
+    return tuple(map(one, channels))
+
+
+def test_flat_places_withdraw_an_alarm_but_not_real_data():
+    pixels = drawing()
+    channels, colors = with_estimate(measure(pixels), 0.2), check_colors(pixels)
+    found = {item.id: item for item in statistical_findings(channels, colors)}["replaced_bits"]
+    assert (found.level, found.places) == ("mixed", ())
+    assert "areas of one color do not hold the changes this would cause" in found.measured
+
+    for plane in (0, 3):
+        assert statistical(replaced(pixels, plane, share=0.1))["replaced_bits"].places
+        order = statistical(replaced(pixels, plane, rows=slice(180, 234)))["data_in_order"]
+        assert plane in [place.plane for place in order.places]
+
+
+def test_data_in_order_needs_changes_in_flat_places():
+    channels, colors = measure(drawing()), check_colors(drawing())
+
+    def one(channel, untouched):
+        run = Stretch(0.2, 0.4, 0.9, 0.0, 50.0, untouched)
+        planes = (replace(channel.weighted.planes[0], stretch=run), *channel.weighted.planes[1:])
+        return replace(channel, weighted=replace(channel.weighted, planes=planes))
+
+    for untouched, level in ((0.0, "anomaly"), (0.75, "anomaly"), (0.875, "mixed"), (1.0, "mixed")):
+        changed = tuple(one(channel, untouched) for channel in channels)
+        found = {item.id: item for item in statistical_findings(changed, colors)}["data_in_order"]
+        assert (found.level, bool(found.places)) == (level, level == "anomaly")
+
+
+def test_a_jpeg_picture_without_impossible_colors_withdraws_an_alarm():
+    pixels = from_jpeg(photo(480, 360))
+    channels, colors = with_estimate(measure(pixels), 0.2), check_colors(pixels)
+    found = {item.id: item for item in statistical_findings(channels, colors)}["replaced_bits"]
+    assert found.level == "mixed"
+    assert "no colors that such changes would create in a JPEG picture" in found.measured
+    changed = replaced(pixels, 0, share=0.1)
+    assert statistical(changed)["replaced_bits"].level == "anomaly"
+    # When most pixels are black or white, the colors of the others prove too little.
+    colors = replace(colors, checked=int(colors.pixels * 0.4))
+    found = {item.id: item for item in statistical_findings(channels, colors)}["replaced_bits"]
+    assert found.level == "anomaly"
+
+
+@pytest.mark.parametrize("colors", [16, 64, 256])
+@pytest.mark.parametrize("dither", [0, 3])
+def test_pictures_with_few_colors_raise_no_alarm(colors, dither):
+    picture = Image.fromarray(photo(480, 360))
+    palette = picture.quantize(colors, method=Image.Quantize.MEDIANCUT)
+    pixels = np.asarray(picture.quantize(colors, palette=palette, dither=dither).convert("RGB"))
+    found = statistical(pixels)
+    assert "anomaly" not in {item.level for item in found.values()}
+    assert check_colors(pixels).distinct <= colors
+    changed = statistical(replaced(pixels, 0, share=0.25))
+    assert changed["replaced_bits"].level == "anomaly"
