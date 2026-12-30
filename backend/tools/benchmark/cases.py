@@ -26,7 +26,12 @@ class Case:
     @property
     def name(self) -> str:
         planes = "+".join(str(plane) for plane in sorted(self.planes))
-        return f"{self.channels} plane {planes}, {self.placement}, {self.share:.0%}"
+        return f"{self.channels} plane {planes}, {self.placement}, {self.share * 100:g}%"
+
+    @property
+    def matching(self) -> bool:
+        """LSB matching adds or subtracts 1. Everything else here replaces bits."""
+        return self.placement.startswith("LSB matching")
 
 
 CASES = [
@@ -46,22 +51,81 @@ CASES = [
         for share in (0.10, 0.25)
     ),
     *(Case("RGB", (0,), "LSB matching", share) for share in (0.50, 1.0)),
+    # Since version 1.4.0. The order of the cases above decides which images they use.
+    *(Case("RGB", (0,), "LSB matching", share) for share in (0.001, 0.005, 0.01, 0.05, 0.1, 0.25)),
+    *(
+        Case("RGB", (0,), "LSB matching, in order", share)
+        for share in (0.001, 0.005, 0.01, 0.05, 0.1, 0.25, 0.5)
+    ),
+    *(Case(channel, (0,), "LSB matching", 0.01) for channel in "RGB"),
+    *(
+        Case("RGB", (plane,), placement, share)
+        for plane in (0, 2)
+        for placement in PLACEMENTS
+        for share in (0.001, 0.005)
+    ),
+    *(
+        Case("RGB", (plane,), placement, share)
+        for plane in (6, 7)
+        for placement in PLACEMENTS[:2]
+        for share in (0.01, 0.10)
+    ),
 ]
+
+
+def _in_focus(case: Case) -> bool:
+    return case.matching or (
+        case.channels == "RGB"
+        and case.planes in ((0,), (2,))
+        and case.placement in PLACEMENTS[:2]
+        and case.share <= 0.10
+    )
+
+
+FOCUS = frozenset(case for case in CASES if _in_focus(case))
+"""LSB matching and small payloads, the subject of version 1.4.0. They use four times the images."""
 
 
 def random(sha256: str, purpose: str) -> np.random.Generator:
     return np.random.default_rng([int(sha256[:16], 16), *purpose.encode()])
 
 
-def load(content: bytes, *, pixels: int, reduce: int = 1) -> np.ndarray:
+def resized(picture: Image.Image, chance: np.random.Generator) -> Image.Image:
+    """Any size from half to one and a half times the original, but never almost the same."""
+    factor = chance.choice([chance.uniform(0.5, 0.9), chance.uniform(1.1, 1.5)])
+    ways = (Image.Resampling.BILINEAR, Image.Resampling.BICUBIC, Image.Resampling.LANCZOS)
+    size = [max(1, round(side * factor)) for side in picture.size]
+    return picture.resize(size, ways[chance.integers(len(ways))])
+
+
+def recolored(picture: Image.Image, chance: np.random.Generator) -> Image.Image:
+    """Other brightness, contrast, saturation and gamma, as with the sliders of a photo editor."""
+    values = np.asarray(picture).astype(np.float32) / 255
+    light, contrast, saturation = chance.uniform(0.8, 1.25, 3)
+    gray = values @ np.array([0.299, 0.587, 0.114], np.float32)
+    values = gray[:, :, None] + (values - gray[:, :, None]) * np.float32(saturation)
+    values = ((values - 0.5) * np.float32(contrast) + 0.5) * np.float32(light)
+    values = np.clip(values, 0, 1) ** np.float32(chance.uniform(0.8, 1.25))
+    return Image.fromarray(np.rint(values * 255).astype(np.uint8))
+
+
+CHANGES = {"resized": resized, "recolored": recolored}
+
+
+def load(
+    content: bytes, *, pixels: int, reduce: int = 1, change: str | None = None, sha256: str = ""
+) -> np.ndarray:
     """Decode an image and cut out its middle. Cutting keeps the original pixel values.
 
-    The cut starts at a multiple of 16, so that JPEG blocks keep their position.
+    The cut starts at a multiple of 16, so that JPEG blocks keep their position. A change comes
+    before the cut and follows from the image's SHA-256.
     """
     with Image.open(io.BytesIO(content)) as image:
         picture = image.convert("RGB")
         if reduce > 1:
             picture = picture.reduce(reduce)
+        if change is not None:
+            picture = CHANGES[change](picture, random(sha256, change))
         rgb = np.asarray(picture)
     height, width = rgb.shape[:2]
     scale = min(1.0, (pixels / (height * width)) ** 0.5)
@@ -74,8 +138,15 @@ def hide(rgb: np.ndarray, case: Case, sha256: str) -> np.ndarray:
     """Hide random data with STEGOMINE's own bit writer, without a header."""
     chance = random(sha256, case.name)
     result = rgb.copy()
-    if case.placement == "LSB matching":
-        chosen = chance.random(rgb.shape) < case.share / 2
+    if case.matching:
+        if case.placement == "LSB matching":
+            chosen = chance.random(rgb.shape) < case.share / 2
+        else:
+            chosen = np.zeros(rgb.size, bool)
+            used = int(rgb.size * case.share)
+            chosen[:used] = chance.random(used) < 0.5
+            chosen = chosen.reshape(rgb.shape)
+        chosen &= [name in case.channels for name in "RGB"]
         step = chance.choice(np.array([-1, 1]), rgb.shape)
         step = np.where(rgb == 0, 1, np.where(rgb == 255, -1, step))
         return np.where(chosen, rgb + step, rgb).astype(np.uint8)

@@ -14,7 +14,7 @@ def main() -> None:
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     commands = parser.add_subparsers(dest="command", required=True)
-    fetch = commands.add_parser("fetch", help="download the images, about 2.8 GB")
+    fetch = commands.add_parser("fetch", help="download the images, about 5 GB")
     fetch.add_argument("folder", type=Path)
     measure = commands.add_parser("run", help="measure one set of images")
     measure.add_argument("folder", type=Path)

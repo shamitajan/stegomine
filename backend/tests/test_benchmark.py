@@ -20,17 +20,21 @@ def test_the_image_list_is_complete_and_keeps_its_sets_apart():
     sources, items = catalog.catalog()
     assert len({item.sha256 for item in items}) == len(items)
     assert {item.set for item in items} == set(catalog.SETS)
-    assert {item.group for item in items} == {"small", "large", "artwork"}
+    assert {item.group for item in items} == set(catalog.GROUPS)
+    assert {view.group for view in run.VIEWS} == set(catalog.GROUPS)
+    for name in ("validation-2", "test-2"):
+        assert {item.group for item in items if item.set == name} == set(catalog.GROUPS)
     for source in sources:
         assert source.url.startswith("https://")
-        assert re.fullmatch(r"[0-9a-f]{64}", source.sha256)
+        if not source.single_files:
+            assert re.fullmatch(r"[0-9a-f]{64}", source.sha256)
     for item in items:
         assert re.fullmatch(r"[0-9a-f]{64}", item.sha256)
         assert 0 <= item.source < len(sources)
 
 
 @pytest.mark.parametrize(
-    "case", [case for case in CASES if case.placement != "LSB matching"], ids=lambda c: c.name
+    "case", [case for case in CASES if not case.matching], ids=lambda c: c.name
 )
 def test_hidden_data_stays_in_its_planes_channels_and_size(case):
     before = photo(96, 64)
@@ -68,6 +72,36 @@ def test_matching_moves_values_by_one():
     moved = hide(before, Case("RGB", (0,), "LSB matching", 1.0), SHA).astype(int) - before
     assert set(np.unique(moved)) == {-1, 0, 1}
     assert (moved != 0).mean() == pytest.approx(0.5, abs=0.02)
+
+
+def test_matching_in_order_and_in_one_channel():
+    before = photo(96, 64)
+    after = hide(before, Case("RGB", (0,), "LSB matching, in order", 0.25), SHA)
+    changed = (before != after).any(axis=2)
+    assert changed[:16].any(axis=1).all() and not changed[16:].any()
+    after = hide(before, Case("G", (0,), "LSB matching", 0.5), SHA)
+    assert [(before != after)[:, :, index].any() for index in range(3)] == [False, True, False]
+
+
+def test_old_cases_keep_their_names_and_order():
+    # The name decides which data is hidden, and the position decides in which images.
+    assert len(CASES) == len({case.name for case in CASES}) == 198
+    names = "\n".join(case.name for case in CASES[:162])
+    assert hashlib.sha256(names.encode()).hexdigest()[:16] == "504e203f458854f9"
+
+
+@pytest.mark.parametrize("change", ["resized", "recolored"])
+def test_changed_views(change):
+    pixels = photo(200, 120)
+    content = png_bytes(pixels)
+    changed = load(content, pixels=10**6, change=change, sha256=SHA)
+    assert np.array_equal(changed, load(content, pixels=10**6, change=change, sha256=SHA))
+    if change == "resized":
+        assert not 0.95 < changed.shape[0] / 120 < 1.05
+    else:
+        assert changed.shape == pixels.shape
+        assert (changed != pixels).mean() > 0.5
+        assert np.abs(changed.astype(int) - pixels).mean() < 80
 
 
 def test_cutting_keeps_pixel_values():
@@ -143,6 +177,37 @@ def test_a_listed_file_with_other_content_is_refused(tmp_path, monkeypatch):
         catalog.fetch(tmp_path)
 
 
+def test_single_files_are_fetched_from_their_own_address(tmp_path, monkeypatch):
+    content = {"a b.png": b"one", "folder/c.png": b"two"}
+    asked = []
+
+    def reply(url, timeout):
+        asked.append(url)
+        return io.BytesIO(
+            content[url.removeprefix("https://example.invalid/x/").replace("%20", " ")]
+        )
+
+    images = [
+        ["test-2", "small", 0, name, hashlib.sha256(data).hexdigest()]
+        for name, data in content.items()
+    ]
+    path = tmp_path / "images.json"
+    source = {"url": "https://example.invalid/x/"}
+    path.write_text(json.dumps({"sources": [source], "images": images}))
+    monkeypatch.setattr(catalog, "LIST", path)
+    monkeypatch.setattr(catalog.urllib.request, "urlopen", reply)
+    catalog.fetch(tmp_path)
+    assert sorted(asked)[0] == "https://example.invalid/x/a%20b.png"
+    assert [catalog.read(tmp_path, item) for item in catalog.catalog()[1]] == [b"one", b"two"]
+    catalog.fetch(tmp_path)
+    assert len(asked) == 2
+
+    images[0][4] = "f" * 64
+    path.write_text(json.dumps({"sources": [source], "images": images}))
+    with pytest.raises(ValueError, match="does not match"):
+        catalog.fetch(tmp_path)
+
+
 def test_two_runs_give_the_same_rates(tmp_path, monkeypatch):
     content = [png_bytes(photo(120, 90, seed)) for seed in (1, 2)]
     small_catalog(tmp_path, monkeypatch, content)
@@ -166,6 +231,29 @@ def test_two_runs_give_the_same_rates(tmp_path, monkeypatch):
     results[0][1]["pixels"] = 100_000
     text = report.render(header, results[0])
     assert "small photographs" in text and CASES[0].name in text
+    assert "False negatives" in text
+
+
+def test_new_views_and_more_images_only_for_the_new_sets(tmp_path, monkeypatch):
+    items = [
+        catalog.Item(name, group, 0, f"{name}{group}{number}", f"{number:064x}")
+        for name in ("validation", "validation-2")
+        for group in catalog.GROUPS
+        for number in range(50)
+    ]
+    monkeypatch.setattr(catalog, "catalog", lambda: ([], items))
+    old, new = (run.jobs(tmp_path, name, 10) for name in ("validation", "validation-2"))
+    assert {job[2].name for job in new} - {job[2].name for job in old} == {
+        "lossless photographs",
+        "resized photographs",
+        "recolored photographs",
+        "clip art",
+        "screenshots",
+    }
+    number = CASES.index(Case("RGB", (0,), "LSB matching", 0.01))
+    for chosen, images in ((old, 10), (new, 40)):
+        small = [job for job in chosen if job[2].name == "small photographs"]
+        assert sum(number in job[3] for job in small) == images
 
 
 def test_layout_search_reads_the_same_pixels_as_the_application(tmp_path):

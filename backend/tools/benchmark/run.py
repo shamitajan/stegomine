@@ -17,7 +17,7 @@ from stegomine.analysis.findings import statistical_findings
 from stegomine.analysis.statistics import measure
 
 from . import catalog
-from .cases import CASES, generated, hide, load
+from .cases import CASES, FOCUS, generated, hide, load
 
 HALF_MEGAPIXEL = 512_000
 
@@ -31,6 +31,9 @@ class View:
     pixels: int
     reduce: int = 1
     per_case: bool = True
+    change: str | None = None
+    since: int = 1
+    """Views of generation 2 are used for the sets of generation 2 only."""
 
 
 VIEWS = (
@@ -40,6 +43,11 @@ VIEWS = (
     View("artwork", "artwork", HALF_MEGAPIXEL),
     View("large photographs, 2 MP", "large", 2_000_000, per_case=False),
     View("large photographs, 8 MP", "large", 8_000_000, per_case=False),
+    View("lossless photographs", "lossless", HALF_MEGAPIXEL, since=2),
+    View("resized photographs", "small", HALF_MEGAPIXEL, change="resized", since=2),
+    View("recolored photographs", "small", HALF_MEGAPIXEL, change="recolored", since=2),
+    View("clip art", "clip art", HALF_MEGAPIXEL, since=2),
+    View("screenshots", "screenshots", HALF_MEGAPIXEL, since=2),
 )
 
 
@@ -69,7 +77,13 @@ def figures(rgb: np.ndarray) -> dict[str, Any]:
 def _examine(job: tuple[Path, catalog.Item, View, list[int]]) -> list[dict[str, Any]]:
     folder, item, view, numbers = job
     try:
-        rgb = load(catalog.read(folder, item), pixels=view.pixels, reduce=view.reduce)
+        rgb = load(
+            catalog.read(folder, item),
+            pixels=view.pixels,
+            reduce=view.reduce,
+            change=view.change,
+            sha256=item.sha256,
+        )
     except OSError as error:
         raise RuntimeError(f"{item.sha256} could not be read") from error
     common = {"image": item.sha256, "group": view.name}
@@ -84,12 +98,16 @@ def jobs(folder: Path, chosen: str, per_case: int) -> list[tuple[Path, catalog.I
     """Every image is measured unchanged. Each case uses a different part of the images."""
     _, items = catalog.catalog()
     result = []
+    generation = 2 if chosen.endswith("-2") else 1
     for view in VIEWS:
+        if view.since > generation:
+            continue
         members = [item for item in items if item.set == chosen and item.group == view.group]
         numbers: list[list[int]] = [[] for _ in members]
         if view.per_case:
-            for number in range(len(CASES)):
-                for step in range(min(per_case, len(members))):
+            for number, case in enumerate(CASES):
+                count = per_case * 4 if generation == 2 and case in FOCUS else per_case
+                for step in range(min(count, len(members))):
                     numbers[(number * 7 + step) % len(members)].append(number)
         result += [(folder, item, view, mine) for item, mine in zip(members, numbers, strict=True)]
     # Long jobs first keeps every processor busy until the end.

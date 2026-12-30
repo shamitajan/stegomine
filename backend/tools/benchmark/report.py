@@ -4,7 +4,9 @@ from __future__ import annotations
 
 from collections.abc import Iterator
 
+from .cases import CASES
 from .metrics import Rate, Row, alarm, f1, judged, precision, rate
+from .run import VIEWS
 
 
 def _table(head: list[str], rows: list[list[str]]) -> Iterator[str]:
@@ -22,8 +24,8 @@ def _percent(value: float | None) -> str:
 def render(header: dict, rows: list[Row]) -> str:
     tests = list(rows[0]["levels"])
     groups = list(dict.fromkeys(row["group"] for row in rows))
-    order = ("small", "large photographs", "reduced", "artwork", "large", "generated")
-    groups.sort(key=lambda name: next(i for i, start in enumerate(order) if name.startswith(start)))
+    order = [view.name for view in VIEWS] + ["generated"]
+    groups.sort(key=order.index)
     clean = [row for row in rows if row["case"] is None]
     altered = [row for row in rows if row["case"] is not None]
     lines = [
@@ -68,6 +70,28 @@ def render(header: dict, rows: list[Row]) -> str:
         cells += [_percent(rate(everything, lambda r, t=t: alarm(r, t)).value) for t in tests]
         body.append(cells)
     lines += _table(["Hidden data", *tested, *(f"{test}, all groups" for test in tests)], body)
+
+    matching = {case.name for case in CASES if case.matching}
+    lines += [
+        "## By group: recall, false negatives, false positives and precision",
+        "",
+        "All cases of a kind count equally. Precision assumes that half of all images hold data.",
+        "",
+    ]
+    body = []
+    for kind, wanted in (("LSB matching", True), ("Replaced bits", False)):
+        for group in tested:
+            found = rate(
+                [r for r in altered if r["group"] == group and (r["case"] in matching) == wanted],
+                alarm,
+            )
+            if found.total:
+                right = precision(found.value, false[group].value, 0.5)
+                missed = Rate(found.total - found.count, found.total)
+                cells = [_percent(right), _percent(f1(right, found.value))]
+                body.append([kind, group, str(found), str(missed), str(false[group]), *cells])
+    head = ["Hidden data", "Group", "Recall", "False negatives", "False positives"]
+    lines += _table([*head, "Precision", "F1"], body)
 
     lines += ["## Precision and F1, all cases together", ""]
     body = []

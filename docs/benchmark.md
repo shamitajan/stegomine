@@ -250,9 +250,36 @@ cores, each run in a new process. The memory is that of the whole process with t
 of them in full. No figure and no verdict differed in 3,492 measurements, so the rates on this page also hold
 for the pixel tests of 1.3.0. The one difference is intended: palette images now get no result.
 
+## New images for version 1.4.0
+
+The 1,412 test images above are used up. Version 1.4.0 therefore has 2,488 new ones in two sets. Rules
+are made with the validation set and the older tuning and validation images. The test set stays unmeasured until the
+rules are fixed.
+
+| Group | Source | Validation | Test |
+| --- | --- | --- | --- |
+| Small photographs from JPEG files | Open Images, up to 1,024 pixels wide or high | 500 | 1,000 |
+| Large photographs from JPEG files | Camera files from two public test collections, wallpapers | 92 | 160 |
+| Photographs from PNG and TIFF files | Kodak, McMaster, BSD100, Urban100 and Set14 collections, wallpapers | 86 | 175 |
+| Artwork | Wallpapers, paintings and scenes from three games | 58 | 106 |
+| Clip art | Open Clip Art Library | 50 | 100 |
+| Screenshots | Manual of GIMP | 60 | 101 |
+
+- **Resized and recolored photographs** are made from the small photographs. Their size, brightness, contrast,
+  saturation and gamma follow from the SHA-256. They are measured as groups of their own.
+- **No picture is in two sets.** Pictures that look like an older one, or like another new one, were removed
+  by comparing the outlines and colors of small copies. Series of the same scene stay in one set.
+- **PNG and TIFF photographs were not all free of compression.** The Kodak and McMaster pictures were
+  scanned from film. Most of the others were JPEG files before they became PNG.
+- **Cases:** 198 kinds of hidden data. New are 0.1% and 0.5% of planes 0 and 2, planes 6 and 7, and LSB matching
+  from 0.1% to 100%, scattered, in order and in one channel. LSB matching and payloads up to 10% in
+  planes 0 and 2 use four times as many images as the other cases.
+
+The tool calls these sets `validation-2` and `test-2`.
+
 ## Repeat it
 
-The benchmark downloads 2.8 GB and needs up to an hour per set on 4 processor cores. Opening the image
+The benchmark downloads about 5 GB and needs up to an hour per set on 4 processor cores. Opening the image
 packages needs Python 3.14 or, on Linux, `dpkg-deb`. On Windows, use `.venv\Scripts\python.exe`.
 
 ```bash
