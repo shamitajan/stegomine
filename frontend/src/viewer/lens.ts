@@ -2,7 +2,7 @@ import type { DifferenceMode, Quality } from '../api/client'
 import { CHANNEL_NAMES, count, percent } from '../ui/format'
 
 export interface Lens {
-  channel: 'RGB' | 'R' | 'G' | 'B'
+  channel: 'RGB' | 'R' | 'G' | 'B' | 'A'
   /** Bit 0 to 7, or null for the full value. */
   plane: number | null
 }
@@ -11,6 +11,8 @@ export const NO_LENS: Lens = { channel: 'RGB', plane: null }
 
 export function describeLens({ channel, plane }: Lens): string | null {
   const name = CHANNEL_NAMES[channel]?.toLowerCase()
+  if (channel === 'A' && plane === null) return 'Transparency, from 0 (black, fully transparent) to 255 (white, opaque).'
+  if (channel === 'A') return `Bit ${plane} of the transparency channel. White is 1 and black is 0.`
   if (plane === null) return name ? `Brightness of the ${name} channel, from 0 (black) to 255 (white).` : null
   const reading = name
     ? `Bit ${plane} of the ${name} channel. White is 1 and black is 0.`

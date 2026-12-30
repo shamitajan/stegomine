@@ -31,7 +31,7 @@ investigates images for signs of hidden data, all in one workspace.
 - Shows RGB histograms, entropy, bit-plane statistics, chi-square and sample pair analysis.
 - Reads PNG metadata, and finds bytes that viewers do not show: behind the compressed pixels, below the
   last row, after the end of the image, and in standard or nonstandard sections.
-- Displays any color channel or bit plane, with exact pixel values.
+- Displays any color channel, the transparency channel or any bit plane, with exact pixel values.
 - Compares two images side by side, with a slider or as a difference map, with MSE, PSNR and SSIM.
 - Saves forensic reports as HTML or JSON.
 
@@ -136,7 +136,8 @@ see that an encrypted one is present.
   subtracts 1, data in planes 6 and 7, or most payloads that fill about 1% of a plane.
 - Drawings, screenshots, repeated patterns, pictures of noise and pictures reduced to 256 colors can
   give false alarms.
-- The analysis does not read the transparency channel.
+- The transparency channel is shown and measured, but nothing in it raises an alarm except readable data.
+- Pixel tests give no result for palette images, because they raised too many false alarms there.
 - STEGOMINE 1.0.0 finds nothing in images that use other bit planes than the lowest ones.
 - STEGOMINE cannot hide the fact that its own header is present.
 

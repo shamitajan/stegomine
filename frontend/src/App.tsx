@@ -146,8 +146,7 @@ export function App() {
             <Suspense fallback={null}>
               <StatisticsPanel
                 name={analyzed.image.filename}
-                channels={analyzed.analysis.channels}
-                findings={analyzed.analysis.findings}
+                analysis={analyzed.analysis}
                 onPlane={(plane, channel) => {
                   setLens({ ...lens, plane, channel: channel ?? lens.channel })
                   if (view === 'difference') setView(state.active)

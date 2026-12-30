@@ -18,6 +18,7 @@ from .layouts import LayoutHit, describe_content, describe_layout
 from .metadata import Metadata
 from .statistics import ChannelStatistics
 from .structure import LARGE_BYTES, PixelData, SectionNote
+from .transparency import Transparency
 from .weighted import PLANES, Stretch, WeightedPlane
 
 # confirmed: a valid STEGOMINE header, checked by signature, checksum and field rules.
@@ -60,6 +61,13 @@ NOTICE = (
     "These are statistical indicators, not proof. Ordinary images can trigger them, "
     "and hidden data can avoid them. In a test with 1,412 ordinary photographs and wallpapers, "
     "50 (3.5%) showed a statistical anomaly."
+)
+
+
+PALETTE_NOTE = (
+    "This image uses a color palette. Neighboring colors then differ in large steps, much as they "
+    "do when bits are replaced, so the pixel tests would often raise a false alarm. They give no "
+    "result."
 )
 
 
@@ -516,8 +524,55 @@ def _names(codes) -> str:
     return f"the {', '.join(names[:-1])} and {names[-1]} channels"
 
 
-def statistical_findings(channels: tuple[ChannelStatistics, ...]) -> tuple[Finding, ...]:
+def _palette_findings() -> tuple[Finding, ...]:
+    titles = {
+        "replaced_bits": "Replaced bits by plane",
+        "data_in_order": "Data stored in order",
+        "chi_square": "Evenness of value pairs (chi-square)",
+        "sample_pairs": "Estimated LSB replacement (sample pairs)",
+    }
+    return tuple(
+        Finding(
+            name,
+            "no_result",
+            title,
+            "Not used for images with a color palette",
+            "Never reported for images with a color palette.",
+            PALETTE_NOTE,
+            "In a test with ordinary photographs reduced to 256 colors, false alarms rose from 4% "
+            "to 24% for small ones and from 1% to 14% for large ones.",
+        )
+        for name, title in titles.items()
+    )
+
+
+def _transparency(found: Transparency) -> Finding:
+    values = "1 value" if found.distinct_values == 1 else f"{found.distinct_values} values"
+    measured = (
+        f"{_percent(found.opaque)} opaque, {_percent(found.partial)} partly and "
+        f"{_percent(found.clear)} fully transparent, with {values}"
+    )
+    if found.clear:
+        colors = "1 color" if found.clear_colors == 1 else f"{found.clear_colors:,} colors"
+        measured += f". Fully transparent pixels store {colors}"
+    return Finding(
+        "transparency",
+        "no_result",
+        "Transparency channel",
+        measured,
+        "Measured, but never reported as unusual, because no limit has been tested.",
+        "Data can be stored in this channel, or in the invisible color of fully transparent "
+        "pixels. Look at the channel and its bit planes to judge it.",
+        "Soft edges, shadows and leftover colors of removed areas give many different values.",
+    )
+
+
+def statistical_findings(
+    channels: tuple[ChannelStatistics, ...], *, palette: bool = False
+) -> tuple[Finding, ...]:
     """The findings that depend only on pixel statistics."""
+    if palette:
+        return _palette_findings()
     return (
         _replaced_bits(channels),
         _data_in_order(channels),
@@ -531,9 +586,15 @@ def interpret(
     metadata: Metadata,
     detection: Detection,
     layouts: tuple[LayoutHit, ...],
+    transparency: Transparency | None = None,
+    *,
+    palette: bool = False,
 ) -> tuple[Finding, ...]:
     payload = _payload(detection)
-    others = [*statistical_findings(channels), readable_layouts(layouts), *file_structure(metadata)]
+    others = [*statistical_findings(channels, palette=palette), readable_layouts(layouts)]
+    if transparency:
+        others.append(_transparency(transparency))
+    others += file_structure(metadata)
     return tuple([payload, *others] if payload else others)
 
 
@@ -544,7 +605,7 @@ class Summary:
     text: str
 
 
-def summarize(findings: tuple[Finding, ...]) -> Summary:
+def summarize(findings: tuple[Finding, ...], *, palette: bool = False) -> Summary:
     """The strongest kind of evidence found, in one sentence each."""
     levels = {finding.level for finding in findings}
     if "confirmed" in levels:
@@ -565,6 +626,13 @@ def summarize(findings: tuple[Finding, ...]) -> Summary:
             "Statistical anomaly only",
             "Some bits of the pixels look unusual. Some ordinary images do too, so this does not "
             "show that anything is hidden.",
+        )
+    if palette:
+        return Summary(
+            "no_result",
+            "Pixels not examined",
+            "The image uses a color palette, so the pixel tests give no result. The checks of the "
+            "file found nothing unusual.",
         )
     return Summary(
         "ordinary",

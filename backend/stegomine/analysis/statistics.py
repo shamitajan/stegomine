@@ -97,7 +97,7 @@ def _chi_curve(values: np.ndarray) -> tuple[ChiPoint, ...]:
     return tuple(points)
 
 
-def _planes(values: np.ndarray) -> tuple[PlaneStatistics, ...]:
+def plane_statistics(values: np.ndarray) -> tuple[PlaneStatistics, ...]:
     rows, columns = values.shape
     result = []
     for plane in range(8):
@@ -198,7 +198,7 @@ def measure_channel(name: str, values: np.ndarray) -> ChannelStatistics:
         deviation=math.sqrt(variance),
         distinct_values=len(present),
         entropy=entropy(histogram),
-        planes=_planes(values),
+        planes=plane_statistics(values),
         chi_square=_chi_curve(values),
         sample_pair_estimate=estimates[0],
         plane_pair_estimates=estimates,

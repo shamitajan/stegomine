@@ -317,6 +317,19 @@ class SummaryOut(Out):
     text: str
 
 
+class TransparencyOut(Out):
+    histogram: list[int]
+    minimum: int
+    maximum: int
+    distinct_values: int
+    entropy: float
+    opaque: float = Field(description="Share of pixels with the value 255.")
+    partial: float
+    clear: float = Field(description="Share of pixels with the value 0.")
+    clear_colors: int = Field(description="Different colors stored by fully transparent pixels.")
+    planes: list[PlaneOut]
+
+
 class AnalysisOut(BaseModel):
     notice: str
     summary: SummaryOut
@@ -324,6 +337,8 @@ class AnalysisOut(BaseModel):
     channels: list[ChannelOut]
     metadata: MetadataOut
     detection: DetectionOut
+    transparency: TransparencyOut | None = Field(description="Null without transparency.")
+    pixel_note: str | None = Field(description="Why the pixel tests give no result.")
     layouts: list[LayoutHitOut] = Field(description="Readable data in common layouts.")
 
     @classmethod
@@ -333,6 +348,10 @@ class AnalysisOut(BaseModel):
             summary=SummaryOut.model_validate(analysis.summary),
             findings=[FindingOut.model_validate(item) for item in analysis.findings],
             channels=[ChannelOut.model_validate(item) for item in analysis.channels],
+            transparency=TransparencyOut.model_validate(analysis.transparency)
+            if analysis.transparency
+            else None,
+            pixel_note=analysis.pixel_note,
             layouts=[LayoutHitOut.model_validate(item) for item in analysis.layouts],
             metadata=MetadataOut.model_validate(analysis.metadata),
             detection=DetectionOut.of(analysis.detection),
@@ -451,6 +470,7 @@ class PixelsOut(BaseModel):
     width: int
     height: int
     rows: list[list[list[int]]] = Field(description="Red, green and blue for each pixel.")
+    alpha: list[list[int]] | None = Field(description="Null without transparency.")
 
 
 class ReportIn(BaseModel):

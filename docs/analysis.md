@@ -1,6 +1,6 @@
 # Analysis methods
 
-Every analysis reads the decoded pixels as RGB, 8 bits per channel. Transparency is ignored.
+Every analysis reads the decoded pixels as RGB, 8 bits per channel. Transparency is measured separately.
 
 ## Three kinds of result
 
@@ -131,6 +131,29 @@ were measured.
 - **Changed pixels view:** marks every pixel that differs, however small the change.
 - **Amplified view:** the absolute difference in each channel, multiplied by the largest whole
   number that keeps every value within 255.
+
+## Images with a color palette
+
+A palette image stores up to 256 colors and one number per pixel. Neighboring colors then differ in large
+steps, which looks like replaced bits. In a check with ordinary photographs, reducing them to 256 colors
+raised the false alarms from 4.0% to 23.8% for small photographs, from 0.8% to 14.4% for large ones and from
+18.2% to 26.3% for artwork.
+
+So the four pixel tests give **No result** for palette images and say why. Histograms, bit planes, the search
+for readable data and all file checks still apply. If they find nothing, the summary says "Pixels not
+examined" instead of "Nothing unusual found". A picture that was reduced to 256 colors and then saved as RGB
+is not recognized and can still raise false alarms.
+
+## Transparency
+
+For images with transparency the analysis gives a histogram, the shares of opaque, partly transparent and
+fully transparent pixels, the entropy, and the figures of each bit plane. It also counts the colors that
+fully transparent pixels store, because these are never shown.
+
+The finding always says **No result**. Ordinary images use this channel in very different ways, and no limit
+has been tested. One ordinary artwork uses only the values 254 and 255, which would look like data in the
+lowest bit. Look at the channel in the viewer to judge it. Readable data in the channel is still found by the
+search below.
 
 ## Readable data in a common layout
 

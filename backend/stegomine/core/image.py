@@ -43,6 +43,10 @@ class LoadedImage:
         return self.structure.color_type not in (2, 6)
 
     @property
+    def has_palette(self) -> bool:
+        return self.structure.color_type == 3
+
+    @property
     def memory_bytes(self) -> int:
         alpha = 0 if self.alpha is None else self.alpha.nbytes
         return len(self.data) + self.rgb.nbytes + alpha

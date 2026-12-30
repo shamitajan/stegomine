@@ -35,7 +35,7 @@ function Values({ label, imageId, position }: { label: string | null; imageId: s
   return (
     <div className="flex h-5 gap-x-3">
       {label && <span className="w-16">{label}</span>}
-      {values && [...'RGB'].map((name, index) => (
+      {values && [...'RGBA'].slice(0, values.length).map((name, index) => (
         <span key={name} className="font-mono text-ink">
           <span className="text-muted">{name}</span> {String(values[index]).padStart(3, '\u2007')}{' '}
           <span className="text-muted max-sm:hidden">{bits(values[index]!)}</span>

@@ -9,6 +9,10 @@
   do not fit them. Sections above 64 KB and repeated sections give mixed signals
 - **Readable data in a common layout:** a new finding for text and known file types that other programs
   stored without encryption
+- **Transparency:** the viewer shows the transparency channel and its bit planes, and a new tab shows its
+  figures. They raise no alarm, because no limit for them has been tested
+- **Palette images:** the pixel tests give "No result" with an explanation instead of frequent false alarms.
+  File checks and the search for readable data still apply
 - The findings, the workspace, both reports and the API name each place separately
 
 ### Extract

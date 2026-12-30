@@ -17,7 +17,7 @@ Errors have one shape: `{"error": {"code", "message", "details"}}`.
 | `POST /images/{id}/raw/search` | Try common layouts and list those with readable data |
 | `POST /images/{id}/raw/preview` | Describe the bytes of one layout and show the first 256 |
 | `POST /images/{id}/raw/file` | Save up to 10 MB of one layout as a `.bin` file |
-| `GET /images/{id}/view` | PNG of a `channel` (`RGB`, `R`, `G`, `B`) and optional `plane` (0 to 7) |
+| `GET /images/{id}/view` | PNG of a `channel` (`RGB`, `R`, `G`, `B`, or `A` for transparency) and optional `plane` (0 to 7) |
 | `GET /images/{id}/pixels` | Exact values of a block, up to 64 × 64 (`left`, `top`, `size`) |
 | `POST /compare` | Compare `original_id` with `suspect_id` |
 | `GET /compare/view` | PNG of the differences. `mode` is `changed` or `amplified` |
@@ -50,7 +50,14 @@ lowercase hexadecimal digits repeats the same positions. `capacity` also accepts
 Each finding has `places`: the `plane`, the `channels` and, for data stored in order, the rows from
 `start` to `end`. The list is empty when nothing is unusual. No earlier field was changed or removed.
 
-Since 1.3.0 `metadata` also has:
+Since 1.3.0 `analyze` and JSON reports also give:
+
+- `transparency`: figures of the transparency channel, or null. `opaque`, `partial` and `clear` are shares of
+  the pixels, `clear_colors` counts the colors that fully transparent pixels store, and `planes` has the
+  same figures as a color channel
+- `pixel_note`: why the pixel tests give no result, or null. It is set for images with a color palette
+
+`pixels` also returns `alpha`, or null. `metadata` also has:
 
 | Field | Meaning |
 | --- | --- |

@@ -19,17 +19,24 @@ def to_png(pixels: np.ndarray) -> bytes:
     return encoded.tobytes()
 
 
-def layer(rgb: np.ndarray, channel: str, plane: int | None) -> np.ndarray:
+def layer(
+    rgb: np.ndarray, channel: str, plane: int | None, alpha: np.ndarray | None = None
+) -> np.ndarray:
     """One channel, one bit plane, or both.
 
     A plane shows bit 1 as full brightness and bit 0 as black. With all three channels,
     each color shows its own channel's bit.
     """
-    if channel not in ("RGB", "R", "G", "B"):
-        raise StegomineError("invalid_channels", "Choose RGB, R, G or B.", 422)
+    if channel not in ("RGB", "R", "G", "B", "A"):
+        raise StegomineError("invalid_channels", "Choose RGB, R, G, B or A.", 422)
+    if channel == "A" and alpha is None:
+        raise StegomineError("no_transparency", "This image has no transparency channel.", 422)
     if plane is not None and not 0 <= plane <= 7:
         raise StegomineError("invalid_plane", "Choose a bit plane from 0 to 7.", 422)
-    selected = rgb if channel == "RGB" else rgb[:, :, "RGB".index(channel)]
+    if channel == "A":
+        selected = alpha
+    else:
+        selected = rgb if channel == "RGB" else rgb[:, :, "RGB".index(channel)]
     if plane is None:
         return selected
     return ((selected >> plane) & 1) * np.uint8(255)

@@ -26,7 +26,7 @@ interface Props {
   comparison: Quality | null
 }
 
-export function Viewer({ state, view, onView, lens, onLens, comparison }: Props) {
+export function Viewer({ state, view, onView, lens: wanted, onLens, comparison }: Props) {
   const original = state.images.original?.image
   const suspect = state.images.suspect?.image
   const cannotCompare = comparisonBlocker(state.images)
@@ -46,6 +46,10 @@ export function Viewer({ state, view, onView, lens, onLens, comparison }: Props)
   const target: Slot | null = shown === 'original' || shown === 'suspect' ? shown : null
 
   const reference = shown === 'suspect' ? suspect : (original ?? suspect)
+  const visible = shown === 'side' || shown === 'slider' ? [original, suspect] : [reference]
+  const transparent = visible.every((image) => image?.has_alpha)
+  // A chosen transparency view waits until an image with transparency is shown again.
+  const lens: Lens = wanted.channel === 'A' && !transparent ? { ...wanted, channel: 'RGB' } : wanted
   const width = reference?.width ?? 0
   const height = reference?.height ?? 0
 
@@ -215,6 +219,7 @@ export function Viewer({ state, view, onView, lens, onLens, comparison }: Props)
                     { value: 'R', label: 'R', name: 'Red channel' },
                     { value: 'G', label: 'G', name: 'Green channel' },
                     { value: 'B', label: 'B', name: 'Blue channel' },
+                    ...(transparent ? [{ value: 'A' as const, label: 'A', name: 'Transparency channel' }] : []),
                   ]}
                   onChange={(channel) => onLens({ ...lens, channel })}
                 />

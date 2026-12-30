@@ -104,6 +104,8 @@ def collect(
             }
             for item in analysis.layouts
         ],
+        "transparency": asdict(analysis.transparency) if analysis.transparency else None,
+        "pixel_note": analysis.pixel_note,
         "comparison": None,
         "methods": METHODS,
     }
@@ -111,6 +113,11 @@ def collect(
         ("Examined image", image.rgb),
         ("Lowest bit of each channel", views.layer(image.rgb, "RGB", 0)),
     ]
+    if image.alpha is not None:
+        pictures += [
+            ("Transparency channel, from 0 (black) to 255 (white)", image.alpha),
+            ("Lowest bit of the transparency channel", views.layer(image.rgb, "A", 0, image.alpha)),
+        ]
     if original and comparison:
         name, first = original
         facts["comparison"] = {"original": _properties(name, first), **asdict(comparison)}
@@ -308,22 +315,13 @@ def to_html(data: ReportData) -> bytes:
                     percent(item["planes"][0]["ones"], 2),
                     percent(item["planes"][0]["transitions"], 2),
                     f"{item['planes'][0]['entropy']:.3f}",
-                    percent(item["sample_pair_estimate"]),
+                    percent(None if facts["pixel_note"] else item["sample_pair_estimate"]),
                 ]
                 for item in channels
             ],
         ),
-        _chi_chart(channels),
-        "<h2>Replaced bits by plane</h2>",
-        "<p>Estimated share of replaced bits. The findings say whether this image suits the "
-        "method and which values are unusual.</p>",
-        _plane_table(channels),
-        *(
-            _row_chart(channels, place)
-            for item in facts["findings"]
-            for place in item["places"]
-            if place["start"] is not None
-        ),
+        *_pixel_tests(facts),
+        *_transparency_section(facts["transparency"]),
         "<h2>File contents</h2>",
         table(
             ["Section", "Purpose", "Count", "Bytes"],
@@ -370,6 +368,57 @@ def to_html(data: ReportData) -> bytes:
     methods = "".join(f"<li>{escape(text)}</li>" for text in facts["methods"])
     sections.append(f"<h2>Methods</h2><ul>{methods}</ul>")
     return page(f"Forensic report: {image['filename']}", sections)
+
+
+def _pixel_tests(facts: dict[str, Any]) -> list[str]:
+    """Charts of the pixel tests, or the reason why they do not apply."""
+    if facts["pixel_note"]:
+        return [f"<h2>Pixel tests</h2><p>{escape(facts['pixel_note'])}</p>"]
+    channels = facts["channels"]
+    return [
+        _chi_chart(channels),
+        "<h2>Replaced bits by plane</h2>",
+        "<p>Estimated share of replaced bits. The findings say whether this image suits the "
+        "method and which values are unusual.</p>",
+        _plane_table(channels),
+        *(
+            _row_chart(channels, place)
+            for item in facts["findings"]
+            for place in item["places"]
+            if place["start"] is not None
+        ),
+    ]
+
+
+def _transparency_section(found: dict[str, Any] | None) -> list[str]:
+    if not found:
+        return []
+    return [
+        "<h2>Transparency channel</h2>",
+        definitions(
+            [
+                ("Opaque pixels", percent(found["opaque"], 2)),
+                ("Partly transparent", percent(found["partial"], 2)),
+                ("Fully transparent", percent(found["clear"], 2)),
+                ("Colors stored in fully transparent pixels", f"{found['clear_colors']:,}"),
+                ("Different values", found["distinct_values"]),
+                ("Range", f"{found['minimum']} to {found['maximum']}"),
+                ("Entropy (max 8)", f"{found['entropy']:.3f}"),
+            ]
+        ),
+        table(
+            ["Bit plane", "Bits set to 1", "Neighbors that differ", "Entropy (max 8)"],
+            [
+                [
+                    item["plane"],
+                    percent(item["ones"], 2),
+                    percent(item["transitions"], 2),
+                    f"{item['entropy']:.3f}",
+                ]
+                for item in reversed(found["planes"])
+            ],
+        ),
+    ]
 
 
 def _extra_bytes(metadata: dict[str, Any]) -> list[str]:

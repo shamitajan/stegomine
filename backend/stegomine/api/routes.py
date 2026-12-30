@@ -272,9 +272,9 @@ def analyze_image(store: Store, image_id: str) -> schemas.AnalysisOut:
 def view_image(
     store: Store, image_id: str, channel: str = "RGB", plane: int | None = None
 ) -> Response:
-    rgb = store.get(image_id).image.rgb
+    image = store.get(image_id).image
     with heavy:
-        return _view(views.layer(rgb, channel, plane))
+        return _view(views.layer(image.rgb, channel, plane, image.alpha))
 
 
 @router.get("/images/{image_id}/pixels")
@@ -289,8 +289,14 @@ def get_pixels(
     if left >= image.width or top >= image.height:
         raise StegomineError("outside_image", "That position is outside the image.", 422)
     block = image.rgb[top : top + size, left : left + size]
+    alpha = image.alpha
     return schemas.PixelsOut(
-        left=left, top=top, width=block.shape[1], height=block.shape[0], rows=block.tolist()
+        left=left,
+        top=top,
+        width=block.shape[1],
+        height=block.shape[0],
+        rows=block.tolist(),
+        alpha=None if alpha is None else alpha[top : top + size, left : left + size].tolist(),
     )
 
 

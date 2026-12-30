@@ -14,17 +14,18 @@ import {
   XAxis,
   YAxis,
 } from 'recharts'
-import type { Channel, ChannelStatistics, Finding } from '../api/client'
-import { Segmented } from '../ui/controls'
+import type { Analysis, Channel, ChannelStatistics, Finding, Transparency } from '../api/client'
+import { Facts, Segmented } from '../ui/controls'
 import { CHANNEL_NAMES, count } from '../ui/format'
 
-type Tab = 'histogram' | 'planes' | 'order' | 'chi'
+type Tab = 'histogram' | 'planes' | 'order' | 'chi' | 'transparency'
 
 // Checked for contrast on the panel color. The dashes tell the lines apart without color.
 const STYLES = {
   R: { color: '#e5675c', dash: undefined },
   G: { color: '#3f9e63', dash: '9 4' },
   B: { color: '#5b8def', dash: '2 4' },
+  A: { color: '#c9ced3', dash: undefined },
 }
 export const GRID = { stroke: '#2b3035' }
 const TICK = { fill: '#a3abb2', fontSize: 11 }
@@ -43,17 +44,16 @@ const percentage = (value: number | null) => (value === null ? '–' : share(Mat
 
 export default function StatisticsPanel({
   name,
-  channels,
-  findings,
+  analysis: { channels, findings, transparency, pixel_note: note },
   onPlane,
 }: {
   name: string
-  channels: ChannelStatistics[]
-  findings: Finding[]
+  analysis: Analysis
   /** Without a channel, the viewer keeps the one it shows. */
-  onPlane: (plane: number, channel?: Channel) => void
+  onPlane: (plane: number, channel?: Channel | 'A') => void
 }) {
-  const [tab, setTab] = useState<Tab>('histogram')
+  const [chosen, setTab] = useState<Tab>('histogram')
+  const tab = chosen === 'transparency' && !transparency ? 'histogram' : chosen
   const [open, setOpen] = useState(true)
   const Toggle = open ? ChevronDown : ChevronUp
   return (
@@ -69,6 +69,7 @@ export default function StatisticsPanel({
               { value: 'planes', label: 'Bit planes' },
               { value: 'order', label: 'In order', name: 'Data in order' },
               { value: 'chi', label: 'Chi-square' },
+              ...(transparency ? [{ value: 'transparency' as const, label: 'Transparency' }] : []),
             ]}
             onChange={(next) => {
               setTab(next)
@@ -89,9 +90,10 @@ export default function StatisticsPanel({
       {open && (
         <div className="h-60 overflow-y-auto px-3 pb-3 max-lg:h-48">
           {tab === 'histogram' && <Histograms channels={channels} />}
-          {tab === 'planes' && <Planes channels={channels} findings={findings} onPlane={onPlane} />}
-          {tab === 'order' && <InOrder channels={channels} findings={findings} />}
-          {tab === 'chi' && <ChiSquare channels={channels} />}
+          {tab === 'planes' && <Planes channels={channels} findings={findings} note={note} onPlane={onPlane} />}
+          {tab === 'order' && (note ? <p>{note}</p> : <InOrder channels={channels} findings={findings} />)}
+          {tab === 'chi' && (note ? <p>{note}</p> : <ChiSquare channels={channels} />)}
+          {tab === 'transparency' && transparency && <TransparencyChannel found={transparency} onPlane={(plane) => onPlane(plane, 'A')} />}
         </div>
       )}
     </section>
@@ -99,11 +101,11 @@ export default function StatisticsPanel({
 }
 
 /** With `before`, the original is drawn as a gray line over the measured image. */
-export function Histograms({ channels, before }: { channels: ChannelStatistics[]; before?: ChannelStatistics[] }) {
+export function Histograms({ channels, before }: { channels: { channel: keyof typeof STYLES; histogram: number[] }[]; before?: ChannelStatistics[] }) {
   // One scale for all three, so their heights can be compared.
   const top = Math.max(...[...channels, ...(before ?? [])].flatMap((item) => item.histogram))
   return (
-    <div className="grid h-full gap-4 sm:grid-cols-3">
+    <div className={`grid h-full gap-4 ${channels.length > 1 ? 'sm:grid-cols-3' : ''}`}>
       {channels.map((item, index) => {
         const original = before?.[index]!.histogram
         const label = CHANNEL_NAMES[item.channel]!
@@ -253,7 +255,7 @@ function InOrder({ channels, findings }: { channels: ChannelStatistics[]; findin
   )
 }
 
-function Planes({ channels, findings, onPlane }: { channels: ChannelStatistics[]; findings: Finding[]; onPlane: (plane: number, channel?: Channel) => void }) {
+function Planes({ channels, findings, note, onPlane }: { channels: ChannelStatistics[]; findings: Finding[]; note: string | null; onPlane: (plane: number, channel?: Channel) => void }) {
   const planes = [7, 6, 5, 4, 3, 2, 1, 0]
   const data = planes.map((plane) => ({
     plane,
@@ -261,7 +263,7 @@ function Planes({ channels, findings, onPlane }: { channels: ChannelStatistics[]
   }))
   return (
     <div className="grid gap-x-6 gap-y-4 md:grid-cols-2 2xl:grid-cols-3">
-      <ReplacedBits channels={channels} findings={findings} onPlane={onPlane} />
+      {note ? <p>{note}</p> : <ReplacedBits channels={channels} findings={findings} onPlane={onPlane} />}
       <figure className="flex h-56 min-w-0 flex-col max-lg:h-44">
         <figcaption className="pb-1 text-xs text-muted">
           Neighboring pixels whose bits differ. Random bits differ about half the time.
@@ -303,6 +305,45 @@ function Planes({ channels, findings, onPlane }: { channels: ChannelStatistics[]
                   {share(item.planes[plane]!.ones)} / {item.planes[plane]!.entropy.toFixed(2)}
                 </td>
               ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  )
+}
+
+function TransparencyChannel({ found, onPlane }: { found: Transparency; onPlane: (plane: number) => void }) {
+  return (
+    <div className="grid gap-x-6 gap-y-4 md:grid-cols-3">
+      <div className="h-48">
+        <Histograms channels={[{ channel: 'A', histogram: found.histogram }]} />
+      </div>
+      <div className="space-y-3">
+        <Facts
+          rows={[
+            ['Opaque pixels', share(found.opaque)],
+            ['Partly transparent', share(found.partial)],
+            ['Fully transparent', share(found.clear)],
+            ...(found.clear ? [['Colors they store', count(found.clear_colors)] as [string, string]] : []),
+            ['Values used', `${count(found.distinct_values)}, from ${found.minimum} to ${found.maximum}`],
+          ]}
+        />
+        <p className="text-xs text-muted">These figures raise no alarm, because no limit for them has been tested.</p>
+      </div>
+      <table aria-label="Transparency by plane" className="h-fit w-full text-right whitespace-nowrap tabular-nums">
+        <caption className="pb-1 text-left text-xs text-muted">Bits set to 1 / neighbors that differ</caption>
+        <tbody>
+          {[...found.planes].reverse().map((item) => (
+            <tr key={item.plane} className="border-t border-line">
+              <th scope="row" className="text-left font-normal">
+                <button type="button" aria-label={`Show transparency bit ${item.plane}`} className="rounded py-0.5 underline decoration-line-strong underline-offset-2 hover:decoration-ore" onClick={() => onPlane(item.plane)}>
+                  Bit {item.plane}
+                </button>
+              </th>
+              <td>
+                {share(item.ones)} / {item.transitions === null ? '–' : share(item.transitions)}
+              </td>
             </tr>
           ))}
         </tbody>

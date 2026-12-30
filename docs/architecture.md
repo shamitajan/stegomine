@@ -29,6 +29,7 @@ Browser (React)                    Python service on 127.0.0.1
 | `stego/engine.py` | Hide, detect and extract. Combines the two modules above |
 | `crypto/cipher.py` | Key derivation and authenticated encryption |
 | `analysis/statistics.py` | Measurements only |
+| `analysis/transparency.py` | Measurements of the transparency channel, without a verdict |
 | `analysis/weighted.py` | Replaced bits by plane and by rows, from one scan of a channel |
 | `analysis/structure.py` | Exact checks for bytes that a PNG holds outside the picture |
 | `analysis/content.py` | Describes such bytes without opening them |

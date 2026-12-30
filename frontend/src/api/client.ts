@@ -180,6 +180,21 @@ export interface RawPreview {
   preview_text: string
 }
 
+/** Measurements of the transparency channel. Shares run from 0 to 1. */
+export interface Transparency {
+  histogram: number[]
+  minimum: number
+  maximum: number
+  distinct_values: number
+  entropy: number
+  opaque: number
+  partial: number
+  clear: number
+  /** How many different colors the fully transparent pixels store. */
+  clear_colors: number
+  planes: { plane: number; ones: number; transitions: number | null; entropy: number }[]
+}
+
 export interface Analysis {
   notice: string
   summary: { level: Level; title: string; text: string }
@@ -187,6 +202,9 @@ export interface Analysis {
   channels: ChannelStatistics[]
   metadata: Metadata
   layouts: LayoutHit[]
+  transparency: Transparency | null
+  /** Why the pixel tests give no result, or null when they apply. */
+  pixel_note: string | null
 }
 
 export interface PixelBlock {
@@ -195,6 +213,8 @@ export interface PixelBlock {
   width: number
   height: number
   rows: [number, number, number][][]
+  /** Null without transparency. */
+  alpha: number[][] | null
 }
 
 export interface Recovered {

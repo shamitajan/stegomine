@@ -68,7 +68,7 @@ def start(
             seed=bytes.fromhex(payload_seed) if payload_seed else None,
         ),
         channels=channels,
-        findings=statistical_findings(channels),
+        findings=statistical_findings(channels, palette=source.image.has_palette),
     )
     return schemas.ExperimentOut.of(experiment)
 

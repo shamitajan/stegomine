@@ -641,3 +641,42 @@ def test_raw_data_journey(client):
 def test_bad_raw_options(client, image_id, action, options, code):
     response = client.post(f"/api/v1/images/{image_id}/raw/{action}", json=options)
     assert_error(response, 422, code)
+
+
+def test_transparency_and_palette_in_the_api(client):
+    pixels = noise(80, 60, 4)
+    image = upload(client, png_bytes(pixels)).json()["id"]
+    view = client.get(f"/api/v1/images/{image}/view", params={"channel": "A", "plane": 0})
+    assert np.array_equal(load_png(view.content).rgb[:, :, 0], (pixels[:, :, 3] & 1) * 255)
+    block = client.get(
+        f"/api/v1/images/{image}/pixels", params={"left": 5, "top": 6, "size": 4}
+    ).json()
+    assert block["alpha"] == pixels[6:10, 5:9, 3].tolist()
+    analysis = client.post(f"/api/v1/images/{image}/analyze").json()
+    assert sum(analysis["transparency"]["histogram"]) == 80 * 60
+    assert analysis["pixel_note"] is None
+
+    plain = upload(client, png_bytes(noise())).json()["id"]
+    response = client.get(f"/api/v1/images/{plain}/view", params={"channel": "A"})
+    assert_error(response, 422, "no_transparency")
+    options = {"left": 0, "top": 0}
+    assert client.get(f"/api/v1/images/{plain}/pixels", params=options).json()["alpha"] is None
+
+    output = io.BytesIO()
+    Image.fromarray(noise()).quantize(64).save(output, format="PNG")
+    reduced = upload(client, output.getvalue()).json()["id"]
+    analysis = client.post(f"/api/v1/images/{reduced}/analyze").json()
+    assert "color palette" in analysis["pixel_note"]
+    levels = {item["id"]: item["level"] for item in analysis["findings"]}
+    started = client.post(
+        "/api/v1/experiments",
+        data={
+            "image_id": reduced,
+            "payload_type": "test_data",
+            "payload_bytes": 9,
+            "payload_seed": "00" * 8,
+        },
+    ).json()
+    # The Playground gives the original the same verdict as the analysis.
+    assert {f["id"]: f["level"] for f in started["findings"]}.items() <= levels.items()
+    assert {f["level"] for f in started["findings"]} == {"no_result"}

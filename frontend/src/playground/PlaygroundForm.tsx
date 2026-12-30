@@ -100,6 +100,12 @@ export function PlaygroundForm({
       }}
     >
       <Section title="Payload">
+        {image?.color_mode === 'palette' && (
+          <p className="text-xs text-muted">
+            The original image uses a color palette, so its pixel tests give no result. The results are RGB images, and
+            their few colors alone can raise an alarm. Use an RGB original to compare the tests.
+          </p>
+        )}
         <Segmented
           label="Payload for experiments"
           value={draft.kind}
