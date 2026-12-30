@@ -312,6 +312,38 @@ test('data in one plane is marked in the grid, the chart and both reports', asyn
   await expect(viewer.getByRole('row').filter({ hasText: shown }).first()).toContainText('2')
 })
 
+/** Saves the sample as JPEG and opens it with the browser, then adds or subtracts 1 in some values. */
+async function fromJpeg(page: Page, share: number) {
+  const source = samplePng(480, 320, 8, [], (x, y, value) => value + ((x * 31 + y * 17) % 5)).toString('base64')
+  const result = await page.evaluate(async ([png, changed]) => {
+    const canvas = new OffscreenCanvas(480, 320)
+    const pen = canvas.getContext('2d')!
+    const read = async (blob: Blob) => pen.drawImage(await createImageBitmap(blob), 0, 0)
+    await read(new Blob([Uint8Array.from(atob(png), (letter) => letter.charCodeAt(0))]))
+    await read(await canvas.convertToBlob({ type: 'image/jpeg', quality: 0.9 }))
+    const pixels = pen.getImageData(0, 0, 480, 320)
+    let state = 1
+    const random = () => (state = (state * 48271) % 2147483647) / 2147483647
+    for (let i = 0; i < pixels.data.length; i++)
+      if (i % 4 < 3 && random() < changed / 2) pixels.data[i]! += random() < 0.5 ? -1 : 1
+    pen.putImageData(pixels, 0, 0)
+    return [...new Uint8Array(await (await canvas.convertToBlob({ type: 'image/png' })).arrayBuffer())]
+  }, [source, share] as const)
+  return { ...cover, name: share ? 'changed.png' : 'opened.png', buffer: Buffer.from(result) }
+}
+
+test('added and subtracted values are found in a picture from a JPEG file', async ({ page }) => {
+  await openSuspect(page, await fromJpeg(page, 0.01))
+  await analyze(page)
+  const findings = page.getByRole('region', { name: 'Findings' })
+  await expect(findings.getByText(/checked pixels \(.*%\), spread evenly over the picture$/)).toBeVisible()
+  await expect(page.getByText('Statistical anomaly only')).toBeVisible()
+
+  await openSuspect(page, await fromJpeg(page, 0))
+  await analyze(page)
+  await expect(findings.getByText(/^None of 1\d\d,\d\d\d$/)).toBeVisible()
+})
+
 test('unusual planes are marked in the grid', async ({ page }) => {
   await openSuspect(page, marked(1, 0, 320))
   await analyze(page)

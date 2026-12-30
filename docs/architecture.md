@@ -31,6 +31,7 @@ Browser (React)                    Python service on 127.0.0.1
 | `analysis/statistics.py` | Measurements only |
 | `analysis/transparency.py` | Measurements of the transparency channel, without a verdict |
 | `analysis/weighted.py` | Replaced bits by plane and by rows, from one scan of a channel |
+| `analysis/colors.py` | Colors that no JPEG decoder produces, and how they are distributed |
 | `analysis/structure.py` | Exact checks for bytes that a PNG holds outside the picture |
 | `analysis/content.py` | Describes such bytes without opening them |
 | `analysis/layouts.py` | Tries common layouts and keeps those with readable data |

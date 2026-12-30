@@ -2,7 +2,7 @@
 
 The Playground hides one payload in copies of your image with several configurations. It then
 compares the copies with each other and with the original. Use it to see how settings affect
-capacity, image quality and the results of four statistical tests.
+capacity, image quality and the results of five statistical tests.
 
 It works on the original image that is open in the workspace. That image is never changed.
 
@@ -60,7 +60,7 @@ Other computers will differ.
 | --- | --- |
 | Used | Share of the capacity that the payload fills |
 | PSNR, SSIM | How close the image is to the original. Higher is closer |
-| Replaced bits, In order, Chi-square, Sample pairs | Result of each [statistical test](analysis.md) |
+| Replaced bits, In order, Chi-square, Sample pairs, JPEG colors | Result of each [statistical test](analysis.md) |
 | Recovered | "Verified" means that every byte came back and the digest was valid |
 
 Choose a row to see its details beside the figures of the original. **Chart** compares image quality
@@ -75,8 +75,8 @@ result replaces it.
 
 - **An ordinary result does not mean that hidden data cannot be found.** The tests are indicators, and
   other methods exist. The Playground never calls a configuration safe or undetectable.
-- **No test reads planes 6 and 7.** Chi-square and sample pairs read only plane 0. The results say which
-  configurations no test can see.
+- **Only the check of JPEG colors can notice data in planes 6 and 7,** and it needs a picture that came from
+  a JPEG file. Chi-square and sample pairs read only plane 0. The results say which configurations are affected.
 - **Estimates are not exact.** Drawings and some small photographs give high values without hidden data.
   Compare before with after instead of judging one number. See
   [the measurements](benchmark.md).

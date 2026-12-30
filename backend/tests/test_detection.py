@@ -4,6 +4,7 @@ import numpy as np
 import pytest
 from conftest import photo
 
+from stegomine.analysis.colors import check_colors
 from stegomine.analysis.findings import statistical_findings
 from stegomine.analysis.statistics import measure
 from tools.benchmark.cases import Case, generated, hide
@@ -18,7 +19,7 @@ KEYS = [f"{number:x}" * 16 for number in (1, 2, 3)]
 
 
 def levels(rgb):
-    return {item.id: item for item in statistical_findings(measure(rgb))}
+    return {item.id: item for item in statistical_findings(measure(rgb), check_colors(rgb))}
 
 
 @pytest.fixture(scope="module", params=range(3))
@@ -27,7 +28,7 @@ def scene(request):
 
 
 def test_unchanged_scenes_raise_no_alarm(scene):
-    assert {item.level for item in levels(scene[0]).values()} <= {"ordinary", "mixed"}
+    assert "anomaly" not in {item.level for item in levels(scene[0]).values()}
 
 
 @pytest.mark.parametrize("plane", range(5))

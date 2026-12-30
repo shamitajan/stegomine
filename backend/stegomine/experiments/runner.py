@@ -7,6 +7,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from ..analysis.colors import check_colors
 from ..analysis.findings import Finding, statistical_findings
 from ..analysis.statistics import ChannelStatistics, measure
 from ..core.image import pixel_hash
@@ -57,7 +58,7 @@ def run(rgb: np.ndarray, payload: Payload, settings: EmbedSettings, seed: bytes 
         capacity_bytes=available.maximum,
         quality=compare(rgb, stego),
         channels=channels,
-        findings=statistical_findings(channels),
+        findings=statistical_findings(channels, check_colors(stego)),
         recovered=recovered,
         embed_ms=(embedded - started) * 1000,
         extract_ms=(extracted - searched) * 1000,

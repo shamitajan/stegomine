@@ -249,6 +249,27 @@ class ChannelOut(Out):
     weighted: WeightedOut = Field(description="Weighted stego-image analysis of bits 0 to 5.")
 
 
+class RunOut(Out):
+    start: float = Field(description="Position from the top, as a share of the height.")
+    end: float
+    inside: float = Field(description="Share of impossible colors within the run.")
+    outside: float
+    count: int
+
+
+class ColorsOut(Out):
+    pixels: int
+    checked: int = Field(description="Pixels in which no channel is 0 or 255.")
+    impossible: int = Field(description="Checked pixels whose color no JPEG decoder produces.")
+    gray: int = Field(description="Checked pixels with three equal values.")
+    unevenness: float | None = Field(
+        description="How much their share differs between parts of the picture. 0 is even."
+    )
+    run: RunOut | None = Field(
+        description="The run of pixels, in reading order, that holds most of them."
+    )
+
+
 class ChunkOut(Out):
     kind: str
     description: str | None
@@ -335,6 +356,7 @@ class AnalysisOut(BaseModel):
     summary: SummaryOut
     findings: list[FindingOut]
     channels: list[ChannelOut]
+    colors: ColorsOut = Field(description="Colors that JPEG cannot produce.")
     metadata: MetadataOut
     detection: DetectionOut
     transparency: TransparencyOut | None = Field(description="Null without transparency.")
@@ -348,6 +370,7 @@ class AnalysisOut(BaseModel):
             summary=SummaryOut.model_validate(analysis.summary),
             findings=[FindingOut.model_validate(item) for item in analysis.findings],
             channels=[ChannelOut.model_validate(item) for item in analysis.channels],
+            colors=ColorsOut.model_validate(analysis.colors),
             transparency=TransparencyOut.model_validate(analysis.transparency)
             if analysis.transparency
             else None,

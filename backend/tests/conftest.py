@@ -54,6 +54,13 @@ def photo(width=320, height=240, seed=3):
     return np.clip(np.round(scene + grain), 0, 255).astype(np.uint8)
 
 
+def from_jpeg(pixels, quality=90, subsampling=2):
+    """The same picture after saving it as JPEG and opening it again."""
+    output = io.BytesIO()
+    Image.fromarray(pixels).save(output, "JPEG", quality=quality, subsampling=subsampling)
+    return np.asarray(Image.open(output)).copy()
+
+
 def with_chunks(png, *chunks):
     """Insert chunks directly after the image header."""
     return png[:33] + b"".join(chunk(kind, data) for kind, data in chunks) + png[33:]

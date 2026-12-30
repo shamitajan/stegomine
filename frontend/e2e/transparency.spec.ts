@@ -42,7 +42,7 @@ test('a palette image gets an explanation, and its file is still checked', async
   await analyze(page)
   const findings = page.getByRole('region', { name: 'Findings' })
   await expect(findings.getByText('Pixels not examined')).toBeVisible()
-  await expect(findings.getByText('Not used for images with a color palette')).toHaveCount(4)
+  await expect(findings.getByText('Not used for images with a color palette')).toHaveCount(5)
   for (const tab of ['Data in order', 'Chi-square', 'Bit planes']) {
     await choose(page, tab)
     await expect(page.getByRole('region', { name: 'Statistics', exact: true }).getByText(/^This image uses a color palette/)).toBeVisible()

@@ -13,6 +13,7 @@ from typing import Any
 import numpy as np
 
 from stegomine import __version__
+from stegomine.analysis.colors import check_colors
 from stegomine.analysis.findings import statistical_findings
 from stegomine.analysis.statistics import measure
 
@@ -55,7 +56,8 @@ def figures(rgb: np.ndarray) -> dict[str, Any]:
     """The verdict of each test, and the measurements that rules are made from."""
     started = time.perf_counter()
     channels = measure(rgb)
-    findings = statistical_findings(channels)
+    colors = check_colors(rgb)
+    findings = statistical_findings(channels, colors)
     seconds = time.perf_counter() - started
     saved = []
     for channel in channels:
@@ -71,6 +73,7 @@ def figures(rgb: np.ndarray) -> dict[str, Any]:
         "seconds": seconds,
         "levels": {finding.id: finding.level for finding in findings},
         "channels": saved,
+        "colors": asdict(colors),
     }
 
 
@@ -155,9 +158,11 @@ def cost() -> list[tuple[int, float, float]]:
         for _ in range(3):
             started = time.perf_counter()
             measure(rgb)
+            check_colors(rgb)
             times.append(time.perf_counter() - started)
         tracemalloc.start()
         measure(rgb)
+        check_colors(rgb)
         peak = tracemalloc.get_traced_memory()[1]
         tracemalloc.stop()
         result.append((width * height // 1_000_000, sorted(times)[1], peak / 1e6))

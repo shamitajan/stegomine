@@ -8,6 +8,7 @@ from conftest import noise, photo, png_bytes
 from fastapi.testclient import TestClient
 
 from stegomine import config
+from stegomine.analysis.colors import check_colors
 from stegomine.analysis.findings import statistical_findings
 from stegomine.analysis.statistics import measure
 from stegomine.api.app import create_app
@@ -100,7 +101,7 @@ def test_trial_matches_the_engines(client, image_id, form):
     assert result["quality"]["channels"]["B"]["ssim"] == expected.channels["B"].ssim
     assert result["channels"][2]["histogram"] == list(channels[2].histogram)
     assert [item["measured"] for item in result["findings"]] == [
-        item.measured for item in statistical_findings(channels)
+        item.measured for item in statistical_findings(channels, check_colors(stego))
     ]
     assert result["recovered"] is True
     assert result["settings"]["planes"] == list(settings.planes)
@@ -119,6 +120,7 @@ def test_baseline_describes_the_unchanged_image(client, image_id):
         "data_in_order",
         "chi_square",
         "sample_pairs",
+        "impossible_colors",
     }
     assert experiment["payload"] == {"kind": "test_data", "size_bytes": 5000, "seed": SEED}
     assert "not proof" in experiment["notice"]

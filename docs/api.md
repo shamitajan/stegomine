@@ -50,6 +50,17 @@ lowercase hexadecimal digits repeats the same positions. `capacity` also accepts
 Each finding has `places`: the `plane`, the `channels` and, for data stored in order, the rows from
 `start` to `end`. The list is empty when nothing is unusual. No earlier field was changed or removed.
 
+Since 1.4.0 `analyze`, experiments and JSON reports have `colors`, the check for colors that JPEG cannot
+produce:
+
+| Field | Meaning |
+| --- | --- |
+| `pixels`, `checked` | All pixels, and those in which no channel is 0 or 255 |
+| `impossible` | Checked pixels with a color that no JPEG decoder produces |
+| `gray` | Checked pixels with three equal values. Every gray is possible |
+| `unevenness` | How much the share differs between parts of the picture, 0 when even. Null when there are too few to tell |
+| `run` | The run of pixels that holds most of them: `start` and `end` as shares of the height, the share `inside` and `outside`, and `count`. Null when there is none |
+
 Since 1.3.0 `analyze` and JSON reports also give:
 
 - `transparency`: figures of the transparency channel, or null. `opaque`, `partial` and `clear` are shares of

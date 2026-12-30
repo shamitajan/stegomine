@@ -235,7 +235,7 @@ function Notes({ run }: { run: Run }) {
         found.
       </p>
       {unseen.length > 0 && (
-        <p>No test reads planes 6 and 7, so they miss data stored only there ({unseen.join(', ')}).</p>
+        <p>Only the check of JPEG colors can notice data in planes 6 and 7 ({unseen.join(', ')}).</p>
       )}
       {before.length > 0 && (
         <p>

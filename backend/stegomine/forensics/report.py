@@ -15,6 +15,7 @@ import numpy as np
 
 from .. import __version__
 from ..analysis.analyze import Analysis
+from ..analysis.colors import COLOR_METHOD
 from ..analysis.findings import NOTICE
 from ..analysis.layouts import describe_content, describe_layout
 from ..analysis.weighted import PLANES, WEIGHTED_METHOD
@@ -32,6 +33,7 @@ METHODS = [
     "the image from the top left.",
     "Sample pair analysis on neighboring pixels (Dumitrescu, Wu and Wang, 2003).",
     WEIGHTED_METHOD,
+    COLOR_METHOD,
     "Search for readable data in the first 512 bytes of common pixel layouts.",
     "MSE and PSNR over all RGB values. SSIM with an 11 by 11 Gaussian window "
     "(Wang and others, 2004).",
@@ -95,6 +97,7 @@ def collect(
             for header in analysis.detection.headers
         ],
         "channels": [asdict(item) for item in analysis.channels],
+        "colors": asdict(analysis.colors),
         "metadata": asdict(analysis.metadata),
         "layouts": [
             {

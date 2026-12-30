@@ -100,6 +100,17 @@ export interface ChannelStatistics {
   }
 }
 
+/** Colors that opening a JPEG file cannot produce. */
+export interface Colors {
+  pixels: number
+  /** Pixels in which no channel is 0 or 255. */
+  checked: number
+  impossible: number
+  gray: number
+  unevenness: number | null
+  run: { start: number; end: number; inside: number; outside: number; count: number } | null
+}
+
 /** Where a finding points. Rows are shares of the image height. */
 export interface Place {
   plane: number
@@ -200,6 +211,7 @@ export interface Analysis {
   summary: { level: Level; title: string; text: string }
   findings: Finding[]
   channels: ChannelStatistics[]
+  colors: Colors
   metadata: Metadata
   layouts: LayoutHit[]
   transparency: Transparency | null

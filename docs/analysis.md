@@ -106,6 +106,38 @@ the threshold is `50 ÷ √pixels`, kept between 5% and 25%.
 - **Weakness:** often has no solution when nearly every lowest bit was replaced, and is less
   accurate for data stored in order.
 
+## Colors that JPEG cannot produce
+
+JPEG files store brightness and two color differences as whole numbers. Converting them to red, green and
+blue gives only about a quarter of all 16.8 million colors. So a picture that was opened from a JPEG file
+and saved as PNG holds none of the other colors, called impossible here. A program that changes single
+values creates them at once, whether it replaces bits or adds and subtracts 1 (LSB matching), and in any
+bit plane.
+
+The table of possible colors follows ITU-T T.871 and allows an error of 0.02 before rounding, because
+decoders calculate with slightly different constants. Pixels with a value of 0 or 255 are left out.
+The check looks at how the impossible colors are distributed:
+
+- **Ordinary:** there are fewer than 8.
+- **Anomaly, scattered:** at most 45% of the pixels that are not gray have such colors, and their share is
+  about the same in all parts of the picture.
+- **Anomaly, in order:** nearly all of them lie in one run of pixels in reading order, which ends within a
+  row, or whose tint is less regular than that of the rows nearby. A strip that was blurred or
+  brightened ends at the side of the picture and keeps a regular tint.
+- **Mixed signals:** they lie in parts of the picture, as after editing.
+- **No result:** more than 45% have such colors, so the picture did not come unchanged from a JPEG file. Also
+  when it is almost gray, because every gray is possible, or has under 5,000 pixels to check.
+- **Strength:** very small amounts of changed values, and the only test for LSB matching and for planes 6
+  and 7.
+- **Weakness:** works only for pictures that kept their exact pixels since they were opened from a color JPEG
+  file. After resizing, recoloring or sharpening, and for photographs that never were JPEG files, there is
+  usually no result. It also misses LSB matching that uses half of the pixels or more, and programs that
+  choose only possible colors. A few decoders calculate less exactly: pictures opened with FFmpeg, Go or
+  jpeg-js usually give no result or mixed signals.
+
+The check shows that values were changed after the picture was opened from JPEG. It does not show why. Drawing
+or retouching single pixels has the same effect.
+
 ### Estimates for higher bit planes (experimental)
 
 For bits 1 to 7, STEGOMINE ignores the bits below the examined one and applies the same calculation.
@@ -139,7 +171,7 @@ steps, which looks like replaced bits. In a check with ordinary photographs, red
 raised the false alarms from 4.0% to 23.8% for small photographs, from 0.8% to 14.4% for large ones and from
 18.2% to 26.3% for artwork.
 
-So the four pixel tests give **No result** for palette images and say why. Histograms, bit planes, the search
+So the five pixel tests give **No result** for palette images and say why. Histograms, bit planes, the search
 for readable data and all file checks still apply. If they find nothing, the summary says "Pixels not
 examined" instead of "Nothing unusual found". A picture that was reduced to 256 colors and then saved as RGB
 is not recognized and can still raise false alarms.

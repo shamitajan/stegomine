@@ -7,6 +7,7 @@ import pytest
 from conftest import PASSWORD, noise, photo, png_bytes, with_chunks
 
 from stegomine.analysis.analyze import analyze
+from stegomine.analysis.colors import check_colors
 from stegomine.analysis.findings import (
     NOTICE,
     PAIR_MAXIMUM,
@@ -36,6 +37,8 @@ def test_ordinary_image():
     # Smooth scenes have naturally even value pairs. The sample pair estimate disagrees,
     # so the result is reported as mixed instead of worth a closer look.
     assert found.pop("chi_square").level == "mixed"
+    # The scene was never a JPEG file.
+    assert found.pop("impossible_colors").level == "no_result"
     assert {item.level for item in found.values()} == {"ordinary"}
 
 
@@ -143,13 +146,14 @@ def test_summary_names_the_strongest_evidence():
 
 
 def test_statistical_findings_ignore_the_header():
-    channels = measure(embed(photo(), random_file(14_000), EmbedSettings()))
-    found = statistical_findings(channels)
+    stego = embed(photo(), random_file(14_000), EmbedSettings())
+    found = statistical_findings(measure(stego), check_colors(stego))
     assert [item.id for item in found] == [
         "replaced_bits",
         "data_in_order",
         "chi_square",
         "sample_pairs",
+        "impossible_colors",
     ]
     assert found[2].level == "anomaly"
 
@@ -167,7 +171,7 @@ def replaced(pixels, plane, *, rows=slice(None), channels=(0, 1, 2), share=1.0, 
 
 
 def statistical(pixels):
-    return {item.id: item for item in statistical_findings(measure(pixels))}
+    return {item.id: item for item in statistical_findings(measure(pixels), check_colors(pixels))}
 
 
 @pytest.mark.parametrize("plane", range(6))
@@ -236,8 +240,9 @@ def test_plain_pictures_raise_no_new_alarm(pixels):
 
 def test_older_tests_need_support_from_the_new_estimate():
     """Without it their result stays visible as mixed signals."""
-    channels = measure(replaced(photo(), 0))
-    levels = {item.id: item.level for item in statistical_findings(channels)}
+    pixels = replaced(photo(), 0)
+    channels, colors = measure(pixels), check_colors(pixels)
+    levels = {item.id: item.level for item in statistical_findings(channels, colors)}
     assert (levels["chi_square"], levels["sample_pairs"]) == ("anomaly", "anomaly")
 
     def untouched(channel):
@@ -245,7 +250,8 @@ def test_older_tests_need_support_from_the_new_estimate():
         planes = (plane, *channel.weighted.planes[1:])
         return replace(channel, weighted=replace(channel.weighted, planes=planes))
 
-    found = {item.id: item for item in statistical_findings(tuple(map(untouched, channels)))}
+    changed = tuple(map(untouched, channels))
+    found = {item.id: item for item in statistical_findings(changed, colors)}
     for name in ("chi_square", "sample_pairs"):
         assert found[name].level == "mixed"
         assert "estimate of replaced bits does not agree" in found[name].measured
@@ -255,12 +261,13 @@ def test_older_tests_need_support_from_the_new_estimate():
         planes = (plane, *channel.weighted.planes[1:])
         return replace(channel, weighted=replace(channel.weighted, planes=planes))
 
-    found = {item.id: item for item in statistical_findings(tuple(map(missing, channels)))}
+    changed = tuple(map(missing, channels))
+    found = {item.id: item for item in statistical_findings(changed, colors)}
     assert found["sample_pairs"].level == "anomaly"
 
 
-def test_least_significant_bit_matching_is_not_claimed():
-    """Adding or subtracting 1 leaves none of the traces that these tests look for."""
+def test_least_significant_bit_matching_is_not_claimed_without_a_jpeg_origin():
+    """Adding or subtracting 1 leaves none of the traces that the tests of bits look for."""
     pixels = photo(640, 480)
     change = np.random.default_rng(3).integers(-1, 2, pixels.shape)
     found = statistical(np.clip(pixels + change, 0, 255).astype(np.uint8))

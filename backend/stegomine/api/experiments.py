@@ -53,7 +53,7 @@ def start(
 ) -> schemas.ExperimentOut:
     source = store.get(image_id)
     payload = _read(payload_type, file, payload_bytes, payload_seed)
-    channels = analysis_of(source).channels
+    analysis = analysis_of(source)
     experiment = experiments.add(
         image_id=source.id,
         filename=source.filename,
@@ -67,8 +67,10 @@ def start(
             sha256=hashlib.sha256(payload.content).hexdigest(),
             seed=bytes.fromhex(payload_seed) if payload_seed else None,
         ),
-        channels=channels,
-        findings=statistical_findings(channels, palette=source.image.has_palette),
+        channels=analysis.channels,
+        findings=statistical_findings(
+            analysis.channels, analysis.colors, palette=source.image.has_palette
+        ),
     )
     return schemas.ExperimentOut.of(experiment)
 

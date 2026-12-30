@@ -29,7 +29,7 @@ test('configurations are compared with each other and with the original', async 
   await expect(table(page).getByText('Verified')).toHaveCount(9)
   await expect(row(page, 'Original image')).toContainText('–')
   await expect(row(page, 'RGB, 1 bit, sequential')).toContainText('Anomaly')
-  await expect(page.getByText(/they miss data stored only there \(H, I\)/)).toBeVisible()
+  await expect(page.getByText('Only the check of JPEG colors can notice data in planes 6 and 7 (H, I).')).toBeVisible()
 
   // The first finished row is selected, and choosing another one shows its details.
   await expect(evidence(page).getByRole('heading', { name: 'A: RGB, 1 bit, sequential' })).toBeVisible()

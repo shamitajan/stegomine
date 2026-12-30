@@ -6,6 +6,7 @@ from dataclasses import dataclass
 
 from ..core.image import LoadedImage
 from ..stego.engine import Detection, detect
+from .colors import ColorCheck, check_colors
 from .findings import PALETTE_NOTE, Finding, Summary, interpret, summarize
 from .layouts import LayoutHit, search
 from .metadata import Metadata, inspect
@@ -16,6 +17,7 @@ from .transparency import Transparency, measure_transparency
 @dataclass(frozen=True)
 class Analysis:
     channels: tuple[ChannelStatistics, ...]
+    colors: ColorCheck
     metadata: Metadata
     detection: Detection
     findings: tuple[Finding, ...]
@@ -28,14 +30,18 @@ class Analysis:
 
 def analyze(image: LoadedImage) -> Analysis:
     channels = measure(image.rgb)
+    colors = check_colors(image.rgb)
     metadata = inspect(image)
     detection = detect(image.rgb)
     layouts = search(image)
     transparency = measure_transparency(image)
     palette = image.has_palette
-    findings = interpret(channels, metadata, detection, layouts, transparency, palette=palette)
+    findings = interpret(
+        channels, colors, metadata, detection, layouts, transparency, palette=palette
+    )
     return Analysis(
         channels=channels,
+        colors=colors,
         metadata=metadata,
         detection=detection,
         findings=findings,

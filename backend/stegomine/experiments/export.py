@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, Annotated, Any, Generic, Literal, TypeVar
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StringConstraints
 
 from .. import __version__, config
+from ..analysis.colors import COLOR_METHOD
 from ..analysis.findings import NOTICE, Level
 from ..analysis.weighted import BANDS, PLANES, WEIGHTED_METHOD
 from ..forensics.html import CHANNEL_NAMES, LEVELS, definitions, page, percent, share, table
@@ -27,6 +28,7 @@ METHODS = [
     "(Dumitrescu, Wu and Wang, 2003). Both read only the lowest bit.",
     "The pair estimates above bit 0 are experimental and have no alarm level.",
     WEIGHTED_METHOD,
+    COLOR_METHOD,
 ]
 
 Hash = Annotated[str, StringConstraints(pattern=r"\A[0-9a-f]{64}\z")]
@@ -304,7 +306,7 @@ def _similarity(value: float | None) -> str:
 def to_html(data: ExportedExperiment) -> bytes:
     image, payload, original = data.image, data.payload, data.original
     kinds = {"text": "Message", "file": "File", "test_data": "Test data"}
-    tests = ("replaced_bits", "data_in_order", "chi_square", "sample_pairs")
+    tests = ("replaced_bits", "data_in_order", "chi_square", "sample_pairs", "impossible_colors")
     unseen = [str(trial.number) for trial in data.trials if min(trial.settings.planes) >= PLANES]
     created = data.created_at.isoformat()
     sections = [
@@ -334,6 +336,7 @@ def to_html(data: ExportedExperiment) -> bytes:
                 "In order",
                 "Chi-square",
                 "Sample pairs",
+                "JPEG colors",
                 "Recovered",
             ],
             [
@@ -357,7 +360,7 @@ def to_html(data: ExportedExperiment) -> bytes:
     ]
     if unseen:
         sections.append(
-            "<p>No test reads planes 6 and 7, so they miss data stored only there "
+            "<p>Only the check of JPEG colors can notice data in planes 6 and 7 "
             f"(number {', '.join(unseen)}).</p>"
         )
     for trial in data.trials:

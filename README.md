@@ -28,6 +28,8 @@ investigates images for signs of hidden data, all in one workspace.
 **Analyze**
 - Estimates how many bits were replaced in planes 0 to 5 of each color channel, and marks the rows
   where data was stored in order.
+- Finds changed values, also from LSB matching, in pictures that were opened from a JPEG file and not
+  resized or recolored since.
 - Shows RGB histograms, entropy, bit-plane statistics, chi-square and sample pair analysis.
 - Reads PNG metadata, and finds bytes that viewers do not show: behind the compressed pixels, below the
   last row, after the end of the image, and in standard or nonstandard sections.
@@ -41,7 +43,7 @@ investigates images for signs of hidden data, all in one workspace.
 
 **Playground**
 - Hides one payload with up to 12 configurations and compares them with each other and with the
-  original: capacity, PSNR, SSIM, four statistical tests, recovery and time.
+  original: capacity, PSNR, SSIM, five statistical tests, recovery and time.
 - Uses any 1 to 4 bit planes, repeatable test data or your own payload, and a seed that repeats a run.
 - Shows results as a table, a chart and histograms, and opens any result as a stego image.
 - Exports to HTML or JSON. The JSON file can be opened again to repeat and check the experiment.
@@ -132,8 +134,9 @@ see that an encrypted one is present.
 - Converting, resizing or recompressing a stego image destroys its payload.
 - Data from other steganography tools can be read only when it is not encrypted and is stored in a regular
   layout. Password-based placement of other tools is not supported.
-- The statistics find replaced bits in planes 0 to 5. They do not find LSB matching, which adds or
-  subtracts 1, data in planes 6 and 7, or most payloads that fill about 1% of a plane.
+- LSB matching, which adds or subtracts 1, and data in planes 6 and 7 are found only in pictures that kept
+  their exact pixels since they were opened from a color JPEG file. In other pictures they are missed, and
+  so are most payloads that fill about 1% of a plane.
 - Drawings, screenshots, repeated patterns, pictures of noise and pictures reduced to 256 colors can
   give false alarms.
 - The transparency channel is shown and measured, but nothing in it raises an alarm except readable data.

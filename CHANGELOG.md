@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased
+
+### Analyze
+- **Colors that JPEG cannot produce:** a new test finds changed values in pictures that were opened from a
+  JPEG file, in all bit planes. It is the first test here that finds LSB matching, and it gives no result
+  for pictures that were resized, recolored or never stored as JPEG
+
+### Playground
+- The new test is part of every run and of the exports. Older exports still open
+
+### Benchmark
+- 2,488 new images in two new sets, cases for LSB matching in order, and views for resized and recolored
+  pictures
+
 ## 1.3.0 (2026-12-30)
 
 ### Analyze

@@ -13,6 +13,7 @@ from itertools import combinations
 from typing import Literal
 
 from ..stego.engine import Detection
+from .colors import ColorCheck, Run
 from .content import Extra
 from .layouts import LayoutHit, describe_content, describe_layout
 from .metadata import Metadata
@@ -56,6 +57,21 @@ ROWS = RowRule(0.5, 0.5, 8)
 ROWS_ONE_CHANNEL = RowRule(0.7, 0.3, 12)
 # Share of rows that two channels must have in common.
 ROWS_SHARED = 0.5
+
+# Limits for impossible colors, chosen with the validation images of version 1.4.0.
+COLORS_CHECKED, COLORS_FOUND = 5_000, 8
+# So many possible colors that are not gray must show that the picture came from a JPEG file.
+COLORS_POSSIBLE = 1_000
+# Changes that are spread over the whole picture differ little between its parts. When many pixels
+# are changed, chance plays a smaller part and the parts must be more alike.
+COLORS_FEW, UNEVEN_FEW, UNEVEN_MANY = 0.05, 0.35, 0.12
+# From here on, a resized or recolored picture looks the same.
+COLORS_MAXIMUM = 0.45
+RUN_COUNT, RUN_INSIDE, RUN_OUTSIDE, RUN_EVENNESS = 16, 0.25, 0.002, 0.5
+# Changed values leave at most this share of the calm pixels nearby.
+RUN_CALM = 0.75
+# Pixels between the end of the run and the side of the picture.
+RUN_MARGIN = 16
 
 NOTICE = (
     "These are statistical indicators, not proof. Ordinary images can trigger them, "
@@ -408,6 +424,67 @@ def _data_in_order(channels: tuple[ChannelStatistics, ...]) -> Finding:
     return Finding("data_in_order", "anomaly", title, measured, rule, *parts, places)
 
 
+def _changed_run(run: Run) -> bool:
+    """Whether the run looks like data stored in order, rather than an edited part."""
+    if (
+        run.count < RUN_COUNT
+        or run.inside < RUN_INSIDE
+        or run.outside > RUN_OUTSIDE
+        or run.evenness < RUN_EVENNESS
+        or run.colored_outside < COLORS_POSSIBLE
+    ):
+        return False
+    calmer = run.calm / run.calm_nearby if run.calm is not None and run.calm_nearby else None
+    if calmer is not None and calmer < RUN_CALM:
+        return True
+    within_row = run.after >= RUN_MARGIN and (run.start < 1e-4 or run.before >= RUN_MARGIN)
+    return within_row and calmer is not None and calmer < 1
+
+
+def _impossible_colors(colors: ColorCheck) -> Finding:
+    title = "Colors that JPEG cannot produce"
+    rule = (
+        "Reported as an anomaly when such colors are spread evenly over a picture that otherwise "
+        "has none, or fill one run of pixels in reading order. Reported as mixed when they gather "
+        "in parts of the picture. No result when more than "
+        f"{_percent(COLORS_MAXIMUM)} of the pixels that are not gray have such colors."
+    )
+    parts = (
+        "Opening a JPEG file gives only about a quarter of all colors. Changing single values "
+        "afterwards creates other colors, whether bits are replaced or 1 is added and subtracted "
+        "(LSB matching). The test works for pictures that were saved as PNG straight from a JPEG "
+        "file, and says nothing about resized, recolored or never compressed ones.",
+        "Light retouching, a stamp or a caption on a picture from a JPEG file. A JPEG program that "
+        "calculates colors in an unusual way.",
+    )
+
+    def finding(level: Level, measured: str) -> Finding:
+        return Finding("impossible_colors", level, title, measured, rule, *parts)
+
+    if colors.checked < COLORS_CHECKED:
+        return finding("no_result", "Too few pixels can be checked")
+    count = f"{colors.impossible:,} of {colors.checked:,} checked pixels"
+    if colors.impossible < COLORS_FOUND:
+        if colors.colored < COLORS_POSSIBLE:
+            return finding("no_result", "The picture is almost gray, and every gray is possible")
+        return finding("ordinary", count if colors.impossible else f"None of {colors.checked:,}")
+    whole = colors.impossible / colors.checked
+    share = _percent(whole) if whole >= 0.001 else "under 0.1%"
+    measured = f"{count} ({share})"
+    if colors.run and _changed_run(colors.run):
+        rows = f"rows from {_percent(colors.run.start)} to {_percent(colors.run.end)} of the height"
+        return finding("anomaly", f"{measured}, nearly all in {rows}")
+    limit = UNEVEN_FEW if colors.share < COLORS_FEW else UNEVEN_MANY
+    if colors.share > COLORS_MAXIMUM or colors.colored < COLORS_POSSIBLE:
+        return finding(
+            "no_result",
+            f"{measured}. The picture was probably resized, recolored or never stored as JPEG",
+        )
+    if colors.unevenness is not None and colors.unevenness < limit:
+        return finding("anomaly", f"{measured}, spread evenly over the picture")
+    return finding("mixed", f"{measured}, but unevenly spread, as after editing parts of a picture")
+
+
 def _bytes(extra: Extra) -> str:
     more = "" if extra.complete else "more than "
     recognized = f", recognized as {extra.recognized_as}" if extra.recognized_as else ""
@@ -530,6 +607,7 @@ def _palette_findings() -> tuple[Finding, ...]:
         "data_in_order": "Data stored in order",
         "chi_square": "Evenness of value pairs (chi-square)",
         "sample_pairs": "Estimated LSB replacement (sample pairs)",
+        "impossible_colors": "Colors that JPEG cannot produce",
     }
     return tuple(
         Finding(
@@ -568,9 +646,9 @@ def _transparency(found: Transparency) -> Finding:
 
 
 def statistical_findings(
-    channels: tuple[ChannelStatistics, ...], *, palette: bool = False
+    channels: tuple[ChannelStatistics, ...], colors: ColorCheck, *, palette: bool = False
 ) -> tuple[Finding, ...]:
-    """The findings that depend only on pixel statistics."""
+    """The findings that depend only on the pixels."""
     if palette:
         return _palette_findings()
     return (
@@ -578,11 +656,13 @@ def statistical_findings(
         _data_in_order(channels),
         _chi_square(channels),
         _sample_pairs(channels),
+        _impossible_colors(colors),
     )
 
 
 def interpret(
     channels: tuple[ChannelStatistics, ...],
+    colors: ColorCheck,
     metadata: Metadata,
     detection: Detection,
     layouts: tuple[LayoutHit, ...],
@@ -591,7 +671,7 @@ def interpret(
     palette: bool = False,
 ) -> tuple[Finding, ...]:
     payload = _payload(detection)
-    others = [*statistical_findings(channels, palette=palette), readable_layouts(layouts)]
+    others = [*statistical_findings(channels, colors, palette=palette), readable_layouts(layouts)]
     if transparency:
         others.append(_transparency(transparency))
     others += file_structure(metadata)
