@@ -37,14 +37,18 @@ def possible_colors() -> np.ndarray:
     ).reshape(3, -1)
     low = np.floor(offsets + 0.5 - _TOLERANCE).astype(np.int32)
     high = np.floor(offsets + 0.5 + _TOLERANCE).astype(np.int32)
-    brightness = np.arange(256, dtype=np.int32)[:, None]
+    parts = []
     for choice in np.ndindex(2, 2, 2):
         use = np.array(choice, bool)[:, None]
         # Only the few color differences that the tolerance affects need another look.
         differ = ((high != low) | ~use).all(axis=0)
-        r, g, b = (brightness + offset for offset in np.where(use, high, low)[:, differ])
-        inside = (np.minimum(np.minimum(r, g), b) >= 0) & (np.maximum(np.maximum(r, g), b) <= 255)
-        table[(r << 16 | g << 8 | b)[inside]] = True
+        parts.append(np.where(use, high, low)[:, differ])
+    offset = np.concatenate(parts, axis=1)
+    # The brightnesses that keep all three values within 0 to 255.
+    first, last = -offset.min(axis=0).clip(max=0), 255 - offset.max(axis=0).clip(min=0)
+    place = offset[0] * 65536 + offset[1] * 256 + offset[2]
+    for brightness in range(256):
+        table[place[(first <= brightness) & (brightness <= last)] + brightness * 0x010101] = True
     table.flags.writeable = False
     return table
 
