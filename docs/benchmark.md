@@ -1,6 +1,7 @@
 # Detection benchmark
 
-How often the statistical tests of STEGOMINE 1.2.0 are right and wrong. The rules were fixed before
+How often the statistical tests of STEGOMINE 1.2.0 are right and wrong. Version 1.3.0 uses the same
+tests with the same results, except that palette images get no result. The rules were fixed before
 the test images were measured, and the test images were measured once.
 
 **In short:** of 1,412 different unchanged pictures, 50 (3.5%) raised a false alarm, against 135
@@ -180,7 +181,8 @@ A precision of 100% only means that no false alarm occurred among these images. 
 - **Small photographs.** With 5% of plane 0 filled, only about half are found.
 - **Pictures reduced to 256 colors,** such as palette PNG files. In a separate check on tuning and
   validation images, cut to 0.25 megapixels, 95 of 400 small and 19 of 132 large photographs raised a
-  false alarm after the reduction, against 16 and 1 before it.
+  false alarm after the reduction, against 16 and 1 before it. Since 1.3.0 palette files get no result, but
+  pictures that were reduced and then saved as RGB are not recognized.
 - **Generated images,** above all noise and text: 7 of 40 raise a false alarm, as in 1.1.0.
 
 Not tested: photographs that were never compressed, screenshots as a separate group, and payloads
@@ -229,6 +231,25 @@ Middle of several runs on a Linux server with 4 processor cores. Single runs at 
 4.2 to 6.2 seconds. The limit was 5 seconds more than in 1.1.0. The memory peak at 24 megapixels is
 216 MB in both versions.
 
+Version 1.3.0 measures the three color channels at the same time from 3 megapixels up. In smaller images
+threads would take longer, so the channels follow one another. The whole analysis of a photograph, which in
+1.3.0 also includes the checks of the file, the search for readable data and the transparency:
+
+| Photograph | 1.2.0 | 1.3.0 | Change | Peak memory, 1.2.0 | Peak memory, 1.3.0 |
+| --- | --- | --- | --- | --- | --- |
+| 1 megapixel | 0.31 s | 0.34 s | +9% | 141 MB | 141 MB |
+| 4 megapixels | 0.95 s | 0.73 s | -23% | 179 MB | 231 MB |
+| 8 megapixels | 1.74 s | 1.08 s | -38% | 238 MB | 256 MB |
+| 24 megapixels | 6.88 s | 3.75 s | -46% | 463 MB | 463 MB |
+
+Each figure is the middle of seven runs, both versions in turn on the same Linux server with 4 processor
+cores, each run in a new process. The memory is that of the whole process with the open image. The target of
+35% less time is met from 8 megapixels up and missed below. Computers with fewer cores gain less.
+
+**The results are the same.** Both versions measured every benchmark image, cut to half a megapixel, and 69
+of them in full. No figure and no verdict differed in 3,492 measurements, so the rates on this page also hold
+for the pixel tests of 1.3.0. The one difference is intended: palette images now get no result.
+
 ## Repeat it
 
 The benchmark downloads 2.8 GB and needs up to an hour per set on 4 processor cores. Opening the image
@@ -240,5 +261,16 @@ cd backend
 .venv/bin/python -m tools.benchmark run /path/to/folder --set test --output results.jsonl.gz
 .venv/bin/python -m tools.benchmark report results.jsonl.gz
 ```
+
+To compare the speed, memory and results of two versions:
+
+```bash
+git worktree add ../stegomine-1.2.0 v1.2.0
+cd backend
+.venv/bin/python -m tools.compare_versions ../../stegomine-1.2.0/backend speed photo.png
+.venv/bin/python -m tools.compare_versions ../../stegomine-1.2.0/backend equal /path/to/folder
+```
+
+The memory figures of `speed` need Linux.
 
 If a rule changes, these test images are used up, and new ones are needed for a fair result.

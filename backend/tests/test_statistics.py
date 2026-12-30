@@ -170,3 +170,29 @@ def test_plane_estimates_find_replaced_bits_only_in_their_plane(plane, share):
     assert after[plane] - before[plane] == pytest.approx(share, abs=0.12)
     for higher in range(plane + 1, 8):
         assert after[higher] == before[higher]
+
+
+@pytest.mark.parametrize("pixels", [photo(200, 150), noise(97, 61), np.zeros((40, 2, 3), np.uint8)])
+def test_threads_do_not_change_any_figure(monkeypatch, pixels):
+    monkeypatch.setattr(statistics, "PARALLEL_PIXELS", 10**9)
+    alone = measure(pixels)
+    monkeypatch.setattr(statistics, "PARALLEL_PIXELS", 0)
+    assert measure(pixels) == alone
+    assert [item.channel for item in alone] == ["R", "G", "B"]
+
+
+def test_a_failure_in_a_thread_is_not_hidden(monkeypatch):
+    def fail(*_):
+        raise MemoryError
+
+    monkeypatch.setattr(statistics, "PARALLEL_PIXELS", 0)
+    monkeypatch.setattr(statistics, "weighted", fail)
+    with pytest.raises(MemoryError):
+        measure(noise())
+
+
+def test_values_are_counted_in_steps():
+    values = noise(3, 1000)[:, :, 0]
+    assert np.array_equal(
+        statistics.count_values(values), np.bincount(values.reshape(-1), minlength=256)
+    )

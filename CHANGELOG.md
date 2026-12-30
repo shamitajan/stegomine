@@ -14,6 +14,8 @@
 - **Palette images:** the pixel tests give "No result" with an explanation instead of frequent false alarms.
   File checks and the search for readable data still apply
 - The findings, the workspace, both reports and the API name each place separately
+- **Faster for large images:** 46% less time for 24 megapixels and 38% less for 8, with the same figures.
+  Images below 3 megapixels take up to 9% longer because of the new checks
 
 ### Extract
 - **Raw data:** reads the bits of any channels and planes as bytes, by rows or columns, with either bit

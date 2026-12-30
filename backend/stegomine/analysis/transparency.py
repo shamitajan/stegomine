@@ -11,7 +11,7 @@ from dataclasses import dataclass
 import numpy as np
 
 from ..core.image import LoadedImage
-from .statistics import PlaneStatistics, entropy, plane_statistics
+from .statistics import PlaneStatistics, count_values, entropy, plane_statistics
 
 
 @dataclass(frozen=True)
@@ -42,7 +42,7 @@ def measure_transparency(image: LoadedImage) -> Transparency | None:
     alpha = image.alpha
     if alpha is None:
         return None
-    histogram = np.bincount(alpha.reshape(-1), minlength=256)
+    histogram = count_values(alpha)
     present = np.flatnonzero(histogram)
     clear, opaque = int(histogram[0]), int(histogram[255])
     return Transparency(

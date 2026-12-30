@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 
 import numpy as np
@@ -19,6 +20,9 @@ MIN_CHI_PIXELS = 10_000
 MIN_CHI_GROUPS = 16
 MIN_EXPECTED = 5
 _ROWS = 256
+# In smaller images the steps are short, and threads that wait for each other take longer than one
+# channel after the other. Measured: 40% slower at 1 megapixel, equal at 2, 30% faster at 4.
+PARALLEL_PIXELS = 3_000_000
 
 
 @dataclass(frozen=True)
@@ -65,6 +69,14 @@ def entropy(counts: np.ndarray) -> float:
         return 0.0
     share = counts[counts > 0] / total
     return max(0.0, float(-(share * np.log2(share)).sum()))
+
+
+def count_values(values: np.ndarray) -> np.ndarray:
+    """How often each value from 0 to 255 occurs. Counting in steps saves eight bytes per pixel."""
+    counts = np.zeros(256, dtype=np.int64)
+    for top in range(0, values.shape[0], _ROWS):
+        counts += np.bincount(values[top : top + _ROWS].reshape(-1), minlength=256)
+    return counts
 
 
 def chi_square_p(histogram: np.ndarray) -> float | None:
@@ -182,7 +194,7 @@ def sample_pair_estimate(values: np.ndarray) -> float | None:
 
 
 def measure_channel(name: str, values: np.ndarray) -> ChannelStatistics:
-    histogram = np.bincount(values.reshape(-1), minlength=256)
+    histogram = count_values(values)
     levels = np.arange(256)
     mean = float((histogram * levels).sum() / values.size)
     variance = float((histogram * (levels - mean) ** 2).sum() / values.size)
@@ -207,8 +219,14 @@ def measure_channel(name: str, values: np.ndarray) -> ChannelStatistics:
 
 
 def measure(rgb: np.ndarray) -> tuple[ChannelStatistics, ...]:
-    # A contiguous copy of each channel is much faster to scan than a strided view.
-    return tuple(
-        measure_channel(name, np.ascontiguousarray(rgb[:, :, index]))
-        for index, name in enumerate(CHANNELS)
-    )
+    """The channels are measured at the same time. NumPy releases Python's lock in the long steps,
+    and no channel depends on another, so the figures equal those of one after the other."""
+
+    def one(index: int) -> ChannelStatistics:
+        # A contiguous copy of each channel is much faster to scan than a strided view.
+        return measure_channel(CHANNELS[index], np.ascontiguousarray(rgb[:, :, index]))
+
+    if rgb.shape[0] * rgb.shape[1] < PARALLEL_PIXELS:
+        return tuple(map(one, range(len(CHANNELS))))
+    with ThreadPoolExecutor(len(CHANNELS), "channel") as pool:
+        return tuple(pool.map(one, range(len(CHANNELS))))
