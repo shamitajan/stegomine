@@ -129,7 +129,9 @@ see that an encrypted one is present.
 - Payloads made by other steganography tools can raise findings but cannot be extracted.
 - The statistics find replaced bits in planes 0 to 5. They do not find LSB matching, which adds or
   subtracts 1, data in planes 6 and 7, or most payloads that fill about 1% of a plane.
-- Drawings, screenshots, repeated patterns and pictures of noise can give false alarms.
+- Drawings, screenshots, repeated patterns, pictures of noise and pictures reduced to 256 colors can
+  give false alarms.
+- The analysis does not read the transparency channel, or extra bytes inside the pixel section of a PNG.
 - STEGOMINE 1.0.0 finds nothing in images that use other bit planes than the lowest ones.
 - STEGOMINE cannot hide the fact that its own header is present.
 

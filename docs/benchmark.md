@@ -178,6 +178,9 @@ A precision of 100% only means that no false alarm occurred among these images. 
   that is found now, so it was not used.
 - **Strongly reduced photographs.** 3.9% false alarms, against 1.0% in 1.1.0.
 - **Small photographs.** With 5% of plane 0 filled, only about half are found.
+- **Pictures reduced to 256 colors,** such as palette PNG files. In a separate check on tuning and
+  validation images, cut to 0.25 megapixels, 95 of 400 small and 19 of 132 large photographs raised a
+  false alarm after the reduction, against 16 and 1 before it.
 - **Generated images,** above all noise and text: 7 of 40 raise a false alarm, as in 1.1.0.
 
 Not tested: photographs that were never compressed, screenshots as a separate group, and payloads

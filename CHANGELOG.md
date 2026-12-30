@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.2.0 (unreleased)
+## 1.2.0 (2026-12-30)
 
 Finds replaced bits in planes 0 to 5 instead of only the lowest bit, with fewer false alarms.
 
@@ -19,6 +19,7 @@ Finds replaced bits in planes 0 to 5 instead of only the lowest bit, with fewer 
 - On 1,412 test pictures, 3.5% raise a false alarm instead of 9.6%. With 10% of one bit plane filled,
   at least 91% are found in planes 0 to 4. Digital artwork gives more false alarms than before (7.1%)
 - LSB matching, planes 6 and 7 and very small payloads are still missed
+- Palette images and other pictures reduced to 256 colors raise many false alarms
 
 ### Compatibility
 - Exported experiments use format version 2. Files from 1.1.0 still open and repeat, but 1.1.0 cannot
