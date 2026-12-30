@@ -1,6 +1,6 @@
 import { Activity, CircleCheck, CircleHelp, Eye, Pickaxe } from 'lucide-react'
-import type { Analysis, Finding, Level } from '../api/client'
-import { Facts, Section } from '../ui/controls'
+import type { Analysis, ExtraBytes, Finding, Level, Metadata } from '../api/client'
+import { Section } from '../ui/controls'
 import { bytes, CHANNEL_NAMES, count } from '../ui/format'
 
 const LEVELS: Record<Level, { label: string; icon: typeof Eye; tone: string }> = {
@@ -98,17 +98,7 @@ export function AnalysisSections({ analysis }: { analysis: Analysis }) {
           </div>
         ))}
         {metadata.entries_omitted > 0 && <p className="text-muted">{count(metadata.entries_omitted)} more are not shown.</p>}
-        {metadata.trailing && (
-          <>
-            <Facts
-              rows={[
-                ['After image end', bytes(metadata.trailing.length)],
-                ['Recognized as', metadata.trailing.recognized_as ?? 'Unknown'],
-              ]}
-            />
-            <code className="block font-mono text-[11px] break-all">{metadata.trailing.preview_hex}</code>
-          </>
-        )}
+        <ExtraBytesList metadata={metadata} />
         <details>
           <summary className="text-muted hover:text-ink">PNG sections</summary>
           <table className="mt-2 w-full tabular-nums">
@@ -128,6 +118,40 @@ export function AnalysisSections({ analysis }: { analysis: Analysis }) {
         </details>
       </Section>
     </>
+  )
+}
+
+function ExtraBytesList({ metadata }: { metadata: Metadata }) {
+  const places: [string, ExtraBytes | null][] = [
+    ['Behind the compressed pixels', metadata.pixel_data.after_stream],
+    ['Below the last row', metadata.pixel_data.after_rows],
+    ['After image end', metadata.trailing],
+  ]
+  const found = [
+    ...places.filter(([, extra]) => extra),
+    ...metadata.notes.map((note): [string, ExtraBytes | null] => [`${note.kind}: ${note.text}`, note.extra]),
+  ]
+  if (found.length === 0) return null
+  return (
+    <div>
+      <h3 className="font-medium">Bytes outside the picture</h3>
+      <ul className="mt-1 space-y-2">
+        {found.map(([place, extra], index) => (
+          <li key={index}>
+            <span className="text-muted">{place}</span>
+            {extra && (
+              <>
+                <div>
+                  {extra.complete ? '' : 'More than '}
+                  {bytes(extra.length)}, {extra.recognized_as ?? 'type unknown'}
+                </div>
+                <code className="block font-mono text-[11px] break-all">{extra.preview_hex}</code>
+              </>
+            )}
+          </li>
+        ))}
+      </ul>
+    </div>
   )
 }
 

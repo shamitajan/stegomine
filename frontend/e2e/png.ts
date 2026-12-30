@@ -12,7 +12,7 @@ export function chunk(kind: string, data: Buffer): Buffer {
 }
 
 /** A landscape-like RGB test image: sky gradient, hills and a little texture. */
-export function samplePng(width = 480, height = 320, bitDepth = 8, extra: Buffer[] = [], change = (_x: number, _y: number, value: number) => value): Buffer {
+export function samplePng(width = 480, height = 320, bitDepth = 8, extra: Buffer[] = [], change = (_x: number, _y: number, value: number) => value, hidden = { rows: Buffer.alloc(0), stream: Buffer.alloc(0) }): Buffer {
   const header = Buffer.alloc(13)
   header.writeUInt32BE(width, 0)
   header.writeUInt32BE(height, 4)
@@ -37,7 +37,7 @@ export function samplePng(width = 480, height = 320, bitDepth = 8, extra: Buffer
     SIGNATURE,
     chunk('IHDR', header),
     ...extra,
-    chunk('IDAT', deflateSync(rows)),
+    chunk('IDAT', Buffer.concat([deflateSync(Buffer.concat([rows, hidden.rows])), hidden.stream])),
     chunk('IEND', Buffer.alloc(0)),
   ])
 }

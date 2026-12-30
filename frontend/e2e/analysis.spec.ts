@@ -180,6 +180,29 @@ test('metadata and data after the image are shown as plain text', async ({ page 
   await expect(evidence(page).getByText('stEg (5 bytes)')).toBeVisible()
 })
 
+test('bytes hidden inside a PNG file are told apart by their place', async ({ page }) => {
+  const hidden = { rows: Buffer.from('%PDF-1.7 below the picture'), stream: Buffer.from('MZ behind the pixels') }
+  const sections = [chunk('gAMA', Buffer.from('not a gamma value'))]
+  const buffer = Buffer.concat([samplePng(120, 90, 8, sections, undefined, hidden), Buffer.from('PK\x03\x04 after the end')])
+  await openSuspect(page, { ...cover, name: 'layers.png', buffer })
+  await analyze(page)
+  const findings = page.getByRole('region', { name: 'Findings' })
+  const shown = (title: string) => findings.getByRole('listitem').filter({ has: page.getByRole('heading', { name: title }) })
+  for (const [title, measured] of [
+    ['Bytes behind the compressed pixels', '20 bytes, recognized as Windows program'],
+    ['Pixel data below the last row', '26 bytes, recognized as PDF document, enough for 0.1 more rows'],
+    ['Data after the end of the image', '18 bytes, recognized as ZIP archive or Office document'],
+    ['Content of standard PNG sections', 'gAMA: wrong size for this section (17 bytes)'],
+  ] as const) {
+    await expect(shown(title).getByText('Suspected hidden data')).toBeVisible()
+    await expect(shown(title).getByText(measured, { exact: true })).toBeVisible()
+  }
+  const metadata = page.getByRole('region', { name: 'Metadata' })
+  await expect(metadata.getByRole('heading', { name: 'Bytes outside the picture' })).toBeVisible()
+  await expect(metadata.getByText('17 bytes, type unknown')).toBeVisible()
+  await expect(metadata.getByText('4d 5a 20 62')).toBeVisible()
+})
+
 test('pixel values are exact and do not move the layout', async ({ page }) => {
   await openOriginal(page)
   await openSuspect(page, { ...cover, name: 'copy.png' })

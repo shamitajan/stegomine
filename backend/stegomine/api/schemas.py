@@ -260,17 +260,34 @@ class EntryOut(Out):
     truncated: bool
 
 
-class TrailingOut(Out):
+class ExtraOut(Out):
     length: int
     recognized_as: str | None
-    preview_hex: str
+    preview_hex: str = Field(description="The first 32 bytes.")
+    complete: bool = Field(description="False when reading stopped at a limit.")
+
+
+class PixelDataOut(Out):
+    after_stream: ExtraOut | None = Field(description="Bytes behind the compressed pixels.")
+    after_rows: ExtraOut | None = Field(description="Expanded bytes below the last row.")
+    extra_rows: float
+    problem: str | None = Field(description="Why the check stopped early. Null when it did not.")
+
+
+class SectionNoteOut(Out):
+    kind: str
+    issue: Literal["foreign", "repeated", "large"]
+    text: str
+    extra: ExtraOut | None
 
 
 class MetadataOut(Out):
     chunks: list[ChunkOut]
     entries: list[EntryOut]
     entries_omitted: int
-    trailing: TrailingOut | None
+    trailing: ExtraOut | None
+    pixel_data: PixelDataOut
+    notes: list[SectionNoteOut] = Field(description="Unusual content of standard sections.")
 
 
 class PlaceOut(Out):

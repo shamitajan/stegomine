@@ -10,11 +10,12 @@ from dataclasses import dataclass
 from PIL import ExifTags, Image
 
 from ..core.image import LoadedImage
+from .content import Extra, describe
+from .structure import PixelData, SectionNote, inspect_pixels, inspect_sections
 
 MAX_TEXT = 4_000
 MAX_ENTRIES = 100
 MAX_INFLATED = 1024 * 1024
-PREVIEW_BYTES = 32
 
 KNOWN_CHUNKS = {
     "IHDR": "Image header",
@@ -41,18 +42,6 @@ KNOWN_CHUNKS = {
     "eXIf": "Exif data",
 }
 
-SIGNATURES = (
-    (b"PK\x03\x04", "ZIP archive or Office document"),
-    (b"\x89PNG\r\n\x1a\n", "PNG image"),
-    (b"\xff\xd8\xff", "JPEG image"),
-    (b"%PDF-", "PDF document"),
-    (b"Rar!\x1a\x07", "RAR archive"),
-    (b"7z\xbc\xaf\x27\x1c", "7-Zip archive"),
-    (b"\x1f\x8b", "gzip data"),
-    (b"MZ", "Windows program"),
-    (b"\x7fELF", "Linux program"),
-)
-
 
 @dataclass(frozen=True)
 class ChunkSummary:
@@ -72,18 +61,13 @@ class Entry:
 
 
 @dataclass(frozen=True)
-class Trailing:
-    length: int
-    recognized_as: str | None
-    preview_hex: str
-
-
-@dataclass(frozen=True)
 class Metadata:
     chunks: tuple[ChunkSummary, ...]
     entries: tuple[Entry, ...]
     entries_omitted: int
-    trailing: Trailing | None
+    trailing: Extra | None
+    pixel_data: PixelData
+    notes: tuple[SectionNote, ...]
 
     @property
     def unknown_chunks(self) -> tuple[ChunkSummary, ...]:
@@ -172,8 +156,7 @@ def inspect(image: LoadedImage) -> Metadata:
     trailing = None
     if image.structure.trailing_bytes:
         extra = image.data[-image.structure.trailing_bytes :]
-        name = next((name for magic, name in SIGNATURES if extra.startswith(magic)), None)
-        trailing = Trailing(len(extra), name, extra[:PREVIEW_BYTES].hex(" "))
+        trailing = describe(extra, len(extra))
     return Metadata(
         chunks=tuple(
             ChunkSummary(kind, KNOWN_CHUNKS.get(kind), count, size)
@@ -182,4 +165,6 @@ def inspect(image: LoadedImage) -> Metadata:
         entries=tuple(entries[:MAX_ENTRIES]),
         entries_omitted=omitted + max(0, len(entries) - MAX_ENTRIES),
         trailing=trailing,
+        pixel_data=inspect_pixels(image),
+        notes=inspect_sections(image),
     )

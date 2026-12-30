@@ -13,8 +13,10 @@ from itertools import combinations
 from typing import Literal
 
 from ..stego.engine import Detection
+from .content import Extra
 from .metadata import Metadata
 from .statistics import ChannelStatistics
+from .structure import LARGE_BYTES, PixelData, SectionNote
 from .weighted import PLANES, Stretch, WeightedPlane
 
 # confirmed: a valid STEGOMINE header, checked by signature, checksum and field rules.
@@ -397,27 +399,78 @@ def _data_in_order(channels: tuple[ChannelStatistics, ...]) -> Finding:
     return Finding("data_in_order", "anomaly", title, measured, rule, *parts, places)
 
 
-def _file_structure(metadata: Metadata) -> list[Finding]:
-    findings = []
+def _bytes(extra: Extra) -> str:
+    more = "" if extra.complete else "more than "
+    recognized = f", recognized as {extra.recognized_as}" if extra.recognized_as else ""
+    return f"{more}{extra.length:,} bytes{recognized}"
+
+
+def _pixel_data(pixels: PixelData) -> list[Finding]:
+    unread = f"{pixels.problem}, so this could not be checked" if pixels.problem else None
+    stream, rows = pixels.after_stream, pixels.after_rows
+    shape = f", enough for {pixels.extra_rows:,.1f} more rows" if rows else ""
+    measured = _bytes(rows) + shape if rows else unread or "None"
+    return [
+        Finding(
+            "pixel_section_bytes",
+            "suspected" if stream else "no_result" if unread else "ordinary",
+            "Bytes behind the compressed pixels",
+            _bytes(stream) if stream else unread or "None",
+            "Suspected when the pixel sections hold bytes after the end of the compressed pixels.",
+            "Image viewers stop at that end, so these bytes are never shown.",
+            "A program with an error in its PNG writer can leave such bytes. None of 8,968 "
+            "ordinary PNG files in a test had them.",
+        ),
+        Finding(
+            "pixel_rows",
+            "suspected" if rows else "no_result" if unread else "ordinary",
+            "Pixel data below the last row",
+            measured[0].upper() + measured[1:],
+            "Suspected when the pixel data expands to more bytes than the width and height need.",
+            "The file holds more picture rows than its header announces. Viewers skip them. "
+            "Lowering the height in the header hides the lower part of a picture this way.",
+            "A program that crops a picture by changing only its header leaves the old rows.",
+        ),
+    ]
+
+
+def _sections(notes: tuple[SectionNote, ...]) -> Finding:
+    foreign = [note for note in notes if note.issue == "foreign"]
+    shown = [
+        f"{note.kind}: {note.text[0].lower()}{note.text[1:]}"
+        + (f" ({_bytes(note.extra)})" if note.extra else "")
+        for note in [*foreign, *(note for note in notes if note.issue != "foreign")]
+    ]
+    more = f"; and {len(shown) - 5} more" if len(shown) > 5 else ""
+    return Finding(
+        "standard_chunks",
+        "suspected" if foreign else "mixed" if notes else "ordinary",
+        "Content of standard PNG sections",
+        "; ".join(shown[:5]) + more if shown else "As expected",
+        "Suspected when a standard section holds bytes that do not fit its purpose or size. Mixed "
+        f"when it is valid but above {LARGE_BYTES // 1024} KB, or is repeated although the "
+        "standard allows it once.",
+        "Text, color profiles and other standard sections can carry data that viewers never show.",
+        "Large text is common in pictures from image generators and design programs, which store "
+        "their settings there. Some programs write sections with small errors.",
+    )
+
+
+def file_structure(metadata: Metadata) -> list[Finding]:
     trailing = metadata.trailing
-    findings.append(
+    unknown = metadata.unknown_chunks
+    return [
+        *_pixel_data(metadata.pixel_data),
         Finding(
             "trailing_data",
             "suspected" if trailing else "ordinary",
             "Data after the end of the image",
-            (
-                f"{trailing.length:,} bytes"
-                + (f", recognized as {trailing.recognized_as}" if trailing.recognized_as else "")
-                if trailing
-                else "None"
-            ),
+            _bytes(trailing) if trailing else "None",
             "Suspected when any bytes follow the end marker.",
             "Image viewers ignore these bytes, so files can be attached without a visible change.",
             "Some editors, cameras and download tools leave extra bytes behind.",
-        )
-    )
-    unknown = metadata.unknown_chunks
-    findings.append(
+        ),
+        _sections(metadata.notes),
         Finding(
             "unknown_chunks",
             "suspected" if unknown else "ordinary",
@@ -427,9 +480,8 @@ def _file_structure(metadata: Metadata) -> list[Finding]:
             "Suspected when the file has sections outside the PNG standard.",
             "Private sections can carry any data and do not affect the picture.",
             "Many graphics programs store their own settings this way.",
-        )
-    )
-    return findings
+        ),
+    ]
 
 
 COLORS = {"R": "red", "G": "green", "B": "blue"}
@@ -460,7 +512,7 @@ def interpret(
     channels: tuple[ChannelStatistics, ...], metadata: Metadata, detection: Detection
 ) -> tuple[Finding, ...]:
     payload = _payload(detection)
-    others = [*statistical_findings(channels), *_file_structure(metadata)]
+    others = [*statistical_findings(channels), *file_structure(metadata)]
     return tuple([payload, *others] if payload else others)
 
 

@@ -345,21 +345,37 @@ def to_html(data: ReportData) -> bytes:
         ]
     if metadata["entries_omitted"]:
         sections.append(f"<p>{metadata['entries_omitted']} more entries are not listed.</p>")
-    if metadata["trailing"]:
-        extra = metadata["trailing"]
-        sections += [
-            "<h3>Data after the image</h3>",
-            definitions(
-                [
-                    ("Size", f"{extra['length']:,} bytes"),
-                    ("Recognized as", extra["recognized_as"] or "Unknown"),
-                    ("First bytes", extra["preview_hex"]),
-                ]
-            ),
-        ]
+    sections += _extra_bytes(metadata)
     methods = "".join(f"<li>{escape(text)}</li>" for text in facts["methods"])
     sections.append(f"<h2>Methods</h2><ul>{methods}</ul>")
     return page(f"Forensic report: {image['filename']}", sections)
+
+
+def _extra_bytes(metadata: dict[str, Any]) -> list[str]:
+    """Everything found outside the picture, each kind under its own name."""
+    pixels = metadata["pixel_data"]
+    found = [
+        ("Behind the compressed pixels", pixels["after_stream"]),
+        ("Below the last row", pixels["after_rows"]),
+        ("After the end of the image", metadata["trailing"]),
+        *((f"{note['kind']}: {note['text']}", note["extra"]) for note in metadata["notes"]),
+    ]
+    rows = [
+        [
+            place,
+            ("" if extra["complete"] else "More than ") + f"{extra['length']:,}" if extra else "",
+            (extra["recognized_as"] or "Unknown") if extra else "",
+            extra["preview_hex"] if extra else "",
+        ]
+        for place, extra in found
+        if extra or ":" in place
+    ]
+    if not rows:
+        return []
+    return [
+        "<h3>Bytes outside the picture</h3>",
+        table(["Place", "Bytes", "Recognized as", "First bytes"], rows),
+    ]
 
 
 def _property_rows(image: dict[str, Any]) -> list[tuple[str, Any]]:

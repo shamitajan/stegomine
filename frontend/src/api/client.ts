@@ -121,11 +121,22 @@ export interface Finding {
   places: Place[]
 }
 
+/** Bytes found outside the picture. `complete` is false when reading stopped at a limit. */
+export interface ExtraBytes {
+  length: number
+  recognized_as: string | null
+  preview_hex: string
+  complete: boolean
+}
+
 export interface Metadata {
   chunks: { kind: string; description: string | null; count: number; total_bytes: number }[]
   entries: { source: string; name: string; value: string; truncated: boolean }[]
   entries_omitted: number
-  trailing: { length: number; recognized_as: string | null; preview_hex: string } | null
+  trailing: ExtraBytes | null
+  /** What the pixel sections hold besides the picture. */
+  pixel_data: { after_stream: ExtraBytes | null; after_rows: ExtraBytes | null; extra_rows: number; problem: string | null }
+  notes: { kind: string; issue: 'foreign' | 'repeated' | 'large'; text: string; extra: ExtraBytes | null }[]
 }
 
 export interface Analysis {

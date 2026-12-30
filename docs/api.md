@@ -47,6 +47,18 @@ lowercase hexadecimal digits repeats the same positions. `capacity` also accepts
 Each finding has `places`: the `plane`, the `channels` and, for data stored in order, the rows from
 `start` to `end`. The list is empty when nothing is unusual. No earlier field was changed or removed.
 
+Since 1.3.0 `metadata` also has:
+
+| Field | Meaning |
+| --- | --- |
+| `pixel_data.after_stream` | Bytes behind the compressed pixels, or null |
+| `pixel_data.after_rows` | Expanded bytes below the last row, or null. `extra_rows` says how many rows they fill |
+| `pixel_data.problem` | Why the pixel data could not be checked to its end, or null |
+| `notes` | Unusual standard sections: `kind`, `issue` (`foreign`, `repeated` or `large`), `text` and `extra` |
+
+Extra bytes, including `trailing`, have a `length`, `recognized_as`, the first 32 bytes as `preview_hex`,
+and `complete`, which is false when reading stopped at a limit.
+
 ## Messages
 
 Send a message to `embed` as a `file` part with `payload_type=text` to keep its line breaks

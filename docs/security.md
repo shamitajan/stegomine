@@ -29,7 +29,8 @@
 - Recovered payloads are returned once and not kept by the service. STEGOMINE never opens or
   runs them. Recovered filenames are stripped of paths and control characters.
 - Damaged metadata cannot stop an image from opening, because only the parts that hold pixels
-  reach the image decoder. Compressed metadata is expanded to at most 1 MB.
+  reach the image decoder. Compressed metadata is expanded to at most 1 MB. Pixel data is expanded in
+  small steps, and reading stops 16 MB behind the picture.
 - Forensic reports escape all text from files, contain no scripts and block outside content.
   They leave out payloads and passwords, but include filenames and image metadata.
 

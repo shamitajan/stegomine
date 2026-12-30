@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.3.0 (unreleased)
+
+### Analyze
+- **Bytes inside the PNG file:** the analysis now finds bytes behind the compressed pixels and pixel data
+  below the last row. Version 1.2.0 called such files ordinary
+- **Standard sections:** text, color profiles, Exif and other standard sections are checked for bytes that
+  do not fit them. Sections above 64 KB and repeated sections give mixed signals
+- The findings, the workspace, both reports and the API name each place separately
+
 ## 1.2.0 (2026-12-30)
 
 Finds replaced bits in planes 0 to 5 instead of only the lowest bit, with fewer false alarms.

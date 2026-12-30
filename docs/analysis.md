@@ -136,8 +136,30 @@ were measured.
 
 The PNG structure is listed section by section. Text, Exif, time, gamma, color profile name and
 pixel density are read. Compressed text is expanded to at most 1 MB and shown up to 4,000
-characters. Bytes after the end marker are measured, compared with common file signatures and
-previewed in hexadecimal. They are never opened.
+characters.
+
+Five checks look for bytes that viewers do not show. They compare the file with the PNG standard, so they
+are exact and use no estimates. Bytes that are found are measured, compared with common file signatures
+and previewed in hexadecimal. They are never opened.
+
+| Finding | What it covers | Level |
+| --- | --- | --- |
+| Bytes behind the compressed pixels | Bytes in the `IDAT` sections after the compressed data has ended | Suspected |
+| Pixel data below the last row | More expanded bytes than the width and height need, also in interlaced images | Suspected |
+| Data after the end of the image | Bytes after the `IEND` section | Suspected |
+| Content of standard PNG sections | Unreadable text, bytes behind compressed text or a color profile, sections with a wrong size | Suspected |
+| | Valid sections above 64 KB in total, or repeated although allowed once | Mixed signals |
+| Nonstandard PNG sections | Sections outside the PNG standard | Suspected |
+
+- **Limits:** reading stops 16 MB behind the picture, and the finding then says "more than". When the
+  compressed data has no proper end, the first two checks give no result.
+- **Weakness:** readable text is not questioned, so Base64 text in a small text section looks ordinary.
+  Unused palette entries are not checked.
+- **False alarms:** measured on 8,968 different PNG files, 139 of them from the benchmark and the others
+  from program icons and pictures on a Linux system. None raised the first three findings, and none had
+  unsuitable bytes in a standard section. Two wallpapers store Exif data twice (mixed signals), and seven
+  have a small nonstandard section. Repeat it with `python -m tools.check_files FOLDER` from `backend`.
+  Those two files are the reason why repeated sections give only mixed signals.
 
 ## Reports
 

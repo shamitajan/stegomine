@@ -134,3 +134,18 @@ def test_shrunken_change_map_keeps_single_pixels():
     small = report._mark_changes(first, second)
     assert max(small.shape) <= 520
     assert (small == views.HIGHLIGHT).all(axis=2).sum() == 2
+
+
+def test_bytes_outside_the_picture_are_listed_by_place():
+    sections = ((b"gAMA", b"<b>12"), (b"sRGB", b"\0"), (b"sRGB", b"\0"))
+    image = load_png(with_chunks(png_bytes(photo()), *sections) + b"%PDF-1.7")
+    page = Page(report.to_html(report.collect("x.png", image, analyze(image))).decode())
+    for text in (
+        "Bytes outside the picture",
+        "After the end of the image",
+        "gAMA: Wrong size for this section",
+        "sRGB: Stored 2 times, but allowed once",
+        "PDF document",
+    ):
+        assert text in page.text
+    assert "Bytes outside the picture" not in Page(report.to_html(build()[0]).decode()).text
