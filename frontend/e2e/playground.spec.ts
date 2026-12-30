@@ -302,6 +302,7 @@ test('an exported experiment is repeated with the same result', async ({ page })
   expect(await violations(page)).toEqual([])
   await page.getByLabel('Original image', { exact: true }).setInputFiles(cover)
   await run(page).click()
+  await finished(page)
   await expect(page.getByText('Same result as the opened file')).toBeVisible()
 
   // Another image gives other figures, and the list names them.
@@ -331,9 +332,11 @@ test('a private message leaves no fingerprint in an export unless asked', async 
   await openResults(page, plain.data)
   await expect(page.getByText('Enter the same message above. It has 21 bytes.')).toBeVisible()
   await run(page).click()
+  await finished(page)
   await expect(page.getByText('Same result as the opened file')).toBeVisible()
   await page.getByLabel('Message to hide').fill('Meet at the new mine.')
   await run(page).click()
+  await finished(page)
   await expect(page.getByText(/differs? from the opened file/)).toBeVisible()
 })
 
