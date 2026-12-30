@@ -25,10 +25,14 @@ import numpy as np
 
 WEIGHTED_METHOD = (
     "Weighted stego-image analysis of bit planes 0 to 5 (Fridrich and Goljan, 2004; Ker and "
-    "Boehme, 2008), for the whole image and for 64 strips of rows."
+    "Boehme, 2008), for the whole image and for 64 strips of rows. Short runs of strips that stand "
+    "out are measured again in quarters of a strip."
 )
 PLANES = 6
 BANDS = 64
+# A short run of strips is examined again in finer steps when it stands out by so many standard
+# errors and so large a share. Data that fills only a part of a strip is too weak otherwise.
+FINER, LOOK_STRIPS, LOOK_STRENGTH, LOOK_SHARE = 4, 4, 4.0, 0.1
 
 # Pixels are sorted into classes by the variance of their neighbors, three for each doubling of
 # variance + 5. All pixels of a class have the weight of its middle.
@@ -185,16 +189,21 @@ def _share(sums: np.ndarray) -> float | None:
     return float(half - math.sqrt(max(half * half - found, 0.0)))
 
 
-def _stretch(sums: np.ndarray, edges: np.ndarray, rows: int) -> tuple[Stretch, float] | None:
-    """Compare every run of strips with the rest of the image.
+@dataclass(frozen=True)
+class _Rows:
+    """The run of strips that differs most from the rest of the image."""
 
-    Also returns the share for the whole image, from both parts. Data stored in order fills one
-    part and leaves the other alone, so the two need their own bias correction.
-    """
+    first: int
+    last: int
+    """Edges of the run, as positions in the list of edges."""
+    strength: float
+
+
+def _strongest(sums: np.ndarray, whole: np.ndarray) -> _Rows | None:
+    """Compare every run of strips with the rest of the image."""
     total = np.concatenate((np.zeros((5, 1)), np.cumsum(sums, axis=1)), axis=1)
-    first, last = np.triu_indices(len(edges), 1)
+    first, last = np.triu_indices(total.shape[1], 1)
     signed, weight, squared = (total[:, last] - total[:, first])[:3]
-    whole = total[:, -1]
     outside = whole[1] - weight
     usable = (weight > 0) & (outside > whole[1] * 0.02)
     if not usable.any():
@@ -209,25 +218,43 @@ def _stretch(sums: np.ndarray, edges: np.ndarray, rows: int) -> tuple[Stretch, f
     )
     # Rounded, so that equal runs give the same choice on every computer.
     best = int(strength.round(9).argmax())
-    chosen = total[:, last[best]] - total[:, first[best]]
+    return _Rows(int(first[best]), int(last[best]), float(strength[best]))
+
+
+def _stretch(
+    sums: np.ndarray, whole: np.ndarray, edges: np.ndarray, run: _Rows, rows: int
+) -> tuple[Stretch, float] | None:
+    """Describe a run of strips.
+
+    Also returns the share for the whole image, from both parts. Data stored in order fills one
+    part and leaves the other alone, so the two need their own bias correction.
+    """
+    chosen = core = sums[:, run.first : run.last].sum(axis=1)
     # The first and last strip can be partly filled, which would lower the share inside.
-    core = chosen
-    if last[best] - first[best] > 2:
-        inner = total[:, last[best] - 1] - total[:, first[best] + 1]
+    if run.last - run.first > 2:
+        inner = sums[:, run.first + 1 : run.last - 1].sum(axis=1)
         core = inner if inner[1] > 0 else chosen
     inside, others = _share(core), _share(whole - chosen)
     if inside is None or others is None:
         return None
-    portion = float((edges[last[best]] - edges[first[best]]) / (rows - 2))
+    top, bottom = int(edges[run.first]), int(edges[run.last])
+    portion = (bottom - top) / (rows - 2)
     stretch = Stretch(
         # The first and last row of the image have no result of their own.
-        start=float((edges[first[best]] + 1) / rows) if first[best] else 0.0,
-        end=float((edges[last[best]] + 1) / rows) if last[best] < len(edges) - 1 else 1.0,
+        start=(top + 1) / rows if top else 0.0,
+        end=(bottom + 1) / rows if bottom < rows - 2 else 1.0,
         inside=inside,
         outside=others,
-        strength=float(strength[best]),
+        strength=run.strength,
     )
     return stretch, inside * portion + others * (1 - portion)
+
+
+def _finer(edges: np.ndarray, run: _Rows) -> np.ndarray:
+    """The run and one strip on each side of it, each strip divided into parts."""
+    around = edges[max(0, run.first - 1) : run.last + 2]
+    steps = np.arange(len(around) * FINER - FINER + 1) / FINER
+    return np.unique(np.interp(steps, np.arange(len(around)), around).round().astype(int))
 
 
 def weighted(values: np.ndarray) -> Weighted:
@@ -238,6 +265,8 @@ def weighted(values: np.ndarray) -> Weighted:
         return Weighted(None, empty)
     edges = np.unique(np.linspace(0, rows - 2, BANDS + 1).round().astype(int))
     tables = _scan(values, edges)
+    # Planes with the same suspicious rows share one scan.
+    looks: dict[bytes, _Tables] = {}
     planes = []
     for plane in range(PLANES):
         sums = _plane_sums(tables, plane)
@@ -246,7 +275,25 @@ def weighted(values: np.ndarray) -> Weighted:
         if estimate is None:
             planes.append(WeightedPlane(plane, None, None, (), None))
             continue
-        found = _stretch(sums, edges, rows)
+        found = None
+        if run := _strongest(sums, whole):
+            found = _stretch(sums, whole, edges, run, rows)
+            if (
+                run.last - run.first <= LOOK_STRIPS
+                and run.strength > LOOK_STRENGTH
+                and found
+                and found[0].inside - found[0].outside > LOOK_SHARE
+            ):
+                place = _finer(edges, run)
+                key = place.tobytes()
+                if key not in looks:
+                    looks[key] = _scan(values, place)
+                part = _plane_sums(looks[key], plane)
+                run = _strongest(part, whole)
+                finer = _stretch(part, whole, place, run, rows) if run else None
+                # Rows without data can hide in the finer run too. The clearer of the two counts.
+                if finer and finer[0].inside > found[0].inside:
+                    found = finer
         planes.append(
             WeightedPlane(
                 plane=plane,

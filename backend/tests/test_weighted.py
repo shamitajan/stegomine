@@ -4,6 +4,7 @@ import numpy as np
 import pytest
 from conftest import noise, photo
 
+from stegomine.analysis import weighted as module
 from stegomine.analysis.weighted import (
     BANDS,
     CLASS_VARIANCE,
@@ -207,3 +208,27 @@ def test_the_image_is_not_changed():
     values = photo(60, 50)[:, :, 0].copy()
     values.setflags(write=False)
     weighted(values)
+
+
+@pytest.mark.parametrize("plane", [0, 2, 4])
+@pytest.mark.parametrize("start", [0, 0.6])
+def test_data_that_fills_a_part_of_a_strip_is_measured_in_finer_steps(plane, start):
+    values = photo(1280, 1280)[:, :, 0]
+    first = int(values.size * start)
+    # One strip has 20 rows, and the data fills about 10.
+    changed = replaced(values, plane, 0.008, start=first)
+    found = weighted(changed).planes[plane].stretch
+    assert found.inside > 0.7 and found.outside < 0.1
+    assert found.start == pytest.approx(start, abs=0.008)
+    assert found.end == pytest.approx(start + 0.008, abs=0.008)
+
+
+def test_ordinary_rows_are_scanned_once(monkeypatch):
+    scans = []
+    scan = module._scan
+    monkeypatch.setattr(module, "_scan", lambda *a: scans.append(1) or scan(*a))
+    values = photo(640, 480)[:, :, 0]
+    weighted(values)
+    assert len(scans) == 1
+    weighted(replaced(values, 0, 0.01))
+    assert len(scans) == 3

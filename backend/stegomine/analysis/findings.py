@@ -53,7 +53,7 @@ class RowRule:
     strength: float
 
 
-ROWS = RowRule(0.5, 0.5, 8)
+ROWS = RowRule(0.5, 0.5, 5)
 ROWS_ONE_CHANNEL = RowRule(0.7, 0.3, 12)
 # Share of rows that two channels must have in common.
 ROWS_SHARED = 0.5

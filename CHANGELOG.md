@@ -6,6 +6,8 @@
 - **Colors that JPEG cannot produce:** a new test finds changed values in pictures that were opened from a
   JPEG file, in all bit planes. It is the first test here that finds LSB matching, and it gives no result
   for pictures that were resized, recolored or never stored as JPEG
+- **Small payloads in order:** rows that stand out are measured again in finer steps, so data that fills
+  about 1% of a plane is noticed in most photographs
 
 ### Playground
 - The new test is part of every run and of the exports. Older exports still open

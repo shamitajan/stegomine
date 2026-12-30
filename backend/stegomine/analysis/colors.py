@@ -11,6 +11,7 @@ impossible colors everywhere.
 
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from functools import cache
 
@@ -24,6 +25,7 @@ COLOR_METHOD = (
 # error of this size before rounding explains it.
 _TOLERANCE = 0.02
 _ROWS = 256
+_THREADS_FROM = 2_000_000
 TILES = 8
 
 
@@ -228,12 +230,21 @@ def check_colors(rgb: np.ndarray) -> ColorCheck:
     usable = np.zeros((rows, TILES), np.int64)
     bad = np.zeros((rows, TILES), np.int64)
     gray = np.zeros(rows, np.int64)
-    for top in range(0, rows, _ROWS):
+
+    def count(top: int) -> None:
         good, wrong, neutral = _flags(rgb[top : top + _ROWS])
         gray[top : top + _ROWS] = np.count_nonzero(neutral, axis=1)
         for part, (left, right) in enumerate(zip(parts[:-1], parts[1:], strict=True)):
             usable[top : top + _ROWS, part] = np.count_nonzero(good[:, left:right], axis=1)
             bad[top : top + _ROWS, part] = np.count_nonzero(wrong[:, left:right], axis=1)
+
+    possible_colors()
+    if rows * columns < _THREADS_FROM:
+        for top in range(0, rows, _ROWS):
+            count(top)
+    else:
+        with ThreadPoolExecutor(3, "colors") as pool:
+            list(pool.map(count, range(0, rows, _ROWS)))
     checked, impossible = int(usable.sum()), int(bad.sum())
     edges = np.linspace(0, rows, TILES + 1).round().astype(int)
     tiles = [

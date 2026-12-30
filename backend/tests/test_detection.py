@@ -48,6 +48,14 @@ def test_data_in_order_is_found_with_its_end(scene, plane):
     assert abs(place.end - 0.25) < 0.05
 
 
+@pytest.mark.parametrize("plane", [0, 2, 4])
+def test_one_percent_in_order_is_found(plane):
+    changed = hide(photo(1000, 1000), Case("RGB", (plane,), "in order", 0.01), KEYS[0])
+    (place,) = levels(changed)["data_in_order"].places
+    assert (place.plane, place.start) == (plane, 0)
+    assert place.end < 0.025
+
+
 @pytest.mark.parametrize("channel", "RGB")
 def test_one_channel_is_named(scene, channel):
     found = levels(hide(scene[0], Case(channel, (1,), "scattered", 0.25), scene[1]))

@@ -62,10 +62,12 @@ are extensions made and measured here.
 ## Data stored in order
 
 The same estimate for 64 strips of rows. Every run of strips is compared with the rest of the image,
-and the run with the largest difference in standard errors is kept.
+and the run with the largest difference in standard errors is kept. When it has at most 4 strips, is more
+than 4 standard errors away and at least 10 points higher than the rest, these strips and one on each side
+are measured again in quarters. So data that fills only a part of a strip is noticed too.
 
 - **Anomaly:** in two channels, more than 50% of the bits look replaced inside the run and less than
-  50% outside, the difference is above 8 standard errors, and the two runs share more than half of
+  50% outside, the difference is above 5 standard errors, and the two runs share more than half of
   their rows. One channel alone needs 70% inside, under 30% outside and 12 standard errors.
 - **No result:** too few rows can be compared.
 - **Strength:** data that fills rows one after the other, from any starting row. The end of the run
