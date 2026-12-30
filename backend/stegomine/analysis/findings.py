@@ -80,8 +80,8 @@ TWINS = 0.3
 
 NOTICE = (
     "These are statistical indicators, not proof. Ordinary images can trigger them, "
-    "and hidden data can avoid them. In a test with 1,412 ordinary photographs and wallpapers, "
-    "50 (3.5%) showed a statistical anomaly."
+    "and hidden data can avoid them. In a test with 4,122 ordinary images, 49 (1.2%) showed "
+    "a statistical anomaly. In artwork it was about one in five."
 )
 
 

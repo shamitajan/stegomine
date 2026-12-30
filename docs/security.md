@@ -58,6 +58,17 @@ Settings read from an image are checked before use, so a crafted image cannot de
 256 MiB or 10 passes. A wrong password and an altered payload give the same error. The code uses the
 `cryptography` library, and tests compare it with published RFC and NIST vectors.
 
+## Review for version 1.4.0
+
+An internal review of the new parts, not an independent audit. No open finding is known to be reachable.
+
+- The new tests read only pixels that were already decoded and checked. They add no file format, no route
+  and no network access. Tests cover very small, gray and single-color pictures.
+- The table of colors takes 25 MB while it is built, once per start. The peak memory at 24 megapixels is the same as
+  in 1.3.0, and up to 42 MB higher for smaller pictures.
+- `npm audit` reported nothing, and `bandit` nothing in the service. `pip-audit` reported only
+  CVE-2026-137940 in Pillow, explained below. On 2026-12-30 it still had no fixed release.
+
 ## Review for version 1.3.0
 
 An internal review of the new parts, not an independent audit. No open finding is known to be reachable.

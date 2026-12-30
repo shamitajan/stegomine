@@ -166,10 +166,10 @@ cause a finding. The findings above use the more exact estimate of replaced bits
 
 ## Evaluation
 
-In a test with 1,412 ordinary pictures, 50 (3.5%) showed a statistical anomaly although nothing was
-hidden. It was 9.6% with version 1.1.0. With 10% of a bit plane filled in all channels, 91% to
-99% of the altered pictures were noticed in planes 0 to 4. The rules were fixed before these pictures
-were measured.
+In a test with 4,122 ordinary images made from 1,642 pictures, 1.2% showed a statistical anomaly although
+nothing was hidden. It was 2.7% with version 1.3.0. Artwork had 21.7%. LSB matching with 1% of the values was
+found in 97.5% of the photographs that came unchanged from a JPEG file, and in 1% to 2% after resizing, recoloring
+or reducing, which is no more than false alarms. The rules were fixed before these pictures were measured.
 
 [Detection benchmark](benchmark.md) has the full results, the method and the weak groups.
 

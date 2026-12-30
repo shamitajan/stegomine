@@ -63,10 +63,10 @@ STEGOMINE separates three kinds of result:
 | **Suspected hidden data** | The file holds bytes that do not belong to the picture. They may be harmless |
 | **Statistical anomaly** | A measurement is unusual. This is not proof, and not a probability |
 
-In a test with 1,412 ordinary pictures, 50 (3.5%) showed a statistical anomaly although nothing was
-hidden. It was 9.6% with version 1.1.0. Drawings and other artwork give more false alarms than
-photographs. With 10% of a bit plane filled in all channels, 91% to 99% of the altered
-pictures were noticed in planes 0 to 4. Smaller payloads are missed more often.
+In a test with 4,122 ordinary images, 1.2% showed a statistical anomaly although nothing was hidden. It was
+2.7% with version 1.3.0. Artwork is the exception, with about one in five. LSB matching is found in most
+photographs that came unchanged from a JPEG file, and practically never after resizing or recoloring.
+Small scattered payloads are usually missed elsewhere.
 An ordinary result never means that hidden data cannot be found. See the
 [full results](docs/benchmark.md).
 
