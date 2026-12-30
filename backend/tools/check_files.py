@@ -1,4 +1,4 @@
-"""Count how often the file checks of the analysis react to ordinary PNG files.
+"""Count how often the file checks and the layout search react to ordinary PNG files.
 
     python -m tools.check_files FOLDER [FOLDER ...]
 
@@ -15,7 +15,8 @@ from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
 from stegomine import config
-from stegomine.analysis.findings import file_structure
+from stegomine.analysis.findings import file_structure, readable_layouts
+from stegomine.analysis.layouts import search
 from stegomine.analysis.metadata import inspect
 from stegomine.core.image import load_png
 from stegomine.errors import StegomineError
@@ -31,7 +32,8 @@ def check(path: Path) -> tuple[str, str | None, list[tuple[str, str, str]]]:
         return str(path), "The file cannot be read.", []
     digest = hashlib.sha256(data).hexdigest()
     try:
-        findings = file_structure(inspect(load_png(data)))
+        image = load_png(data)
+        findings = [readable_layouts(search(image)), *file_structure(inspect(image))]
     except StegomineError as error:
         return digest, error.message, []
     return digest, None, [(f.id, f.level, f.measured) for f in findings if f.level != "ordinary"]

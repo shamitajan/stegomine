@@ -1,0 +1,87 @@
+import { expect, test, type Page } from '@playwright/test'
+import { choose, cover, evidence, saveDownload, watchPage } from './helpers'
+import { samplePng } from './png'
+
+watchPage()
+
+const open = async (page: Page, buffer: Buffer, name = 'odd.png') => {
+  await choose(page, 'Extract')
+  await page.getByLabel('Stego or suspected image').setInputFiles({ ...cover, name, buffer })
+  await expect(evidence(page).getByText(name)).toBeVisible()
+}
+const raw = (page: Page) => page.getByRole('region', { name: 'Raw data' })
+
+/** Store bits in one plane of every channel, by rows, highest bit first. */
+function hideBits(data: Buffer, plane = 0) {
+  let index = 0
+  return samplePng(480, 320, 8, [], (_x, _y, value) => {
+    const byte = data[index >> 3]
+    if (byte === undefined) return value
+    const bit = (byte >> (7 - (index++ & 7))) & 1
+    return (value & ~(1 << plane)) | (bit << plane)
+  })
+}
+
+test('text from another program is found, previewed as plain text and saved', async ({ page }) => {
+  const message = '<img src=x onerror=alert(1)> Meet at the north gate.'
+  await open(page, hideBits(Buffer.from(`${message}\0`)))
+  await expect(page.getByText(/^No STEGOMINE payload was found/)).toBeVisible()
+  await page.getByRole('button', { name: 'Search common layouts' }).click()
+  await expect(raw(page).getByText('1 layout with readable data.')).toBeVisible()
+  const preview = page.getByRole('region', { name: 'Preview' })
+  await expect(preview.getByText(`Readable text, ${message.length} bytes`)).toBeVisible()
+  await expect(preview.getByText('<img src')).toBeVisible()
+  await expect(preview.getByText('3c 69 6d 67')).toBeVisible()
+  const saved = await saveDownload(page, () => preview.getByRole('button', { name: /^Save/ }).click())
+  expect(saved.name).toBe('odd-raw.bin')
+  expect(saved.data.toString()).toBe(message)
+
+  // The analysis reports the same place.
+  await choose(page, 'Analyze')
+  await page.getByRole('button', { name: 'Analyze image' }).click()
+  const findings = page.getByRole('region', { name: 'Findings' })
+  await expect(findings.getByText(`RGB, plane 0, rows, highest bit first: readable text, ${message.length} bytes`)).toBeVisible()
+})
+
+test('a complete file is confirmed and saved with its exact size', async ({ page }) => {
+  const file = samplePng(20, 10)
+  await open(page, hideBits(file, 2))
+  await page.getByRole('button', { name: 'Search common layouts' }).click()
+  await expect(raw(page).getByRole('button', { name: /^Complete PNG image/ })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Read plane 2' })).toHaveAttribute('aria-pressed', 'true')
+  const saved = await saveDownload(page, () => page.getByRole('button', { name: /as a \.bin file$/ }).click())
+  expect(saved.data.equals(file)).toBe(true)
+})
+
+test('a layout can be chosen by hand, and mistakes are explained', async ({ page }) => {
+  await open(page, samplePng())
+  await page.getByRole('button', { name: 'Search common layouts' }).click()
+  await expect(raw(page).getByText(/^No common layout starts with/)).toBeVisible()
+  await page.getByRole('button', { name: 'Choose a layout yourself' }).click()
+  await expect(raw(page).getByText('Nothing recognized')).toBeVisible()
+  await expect(raw(page).getByText(/This layout holds 56\.3 KB/)).toBeVisible()
+  await page.getByRole('button', { name: 'Read plane 1' }).click()
+  await expect(raw(page).getByText(/This layout holds 112\.5 KB/)).toBeVisible()
+  await choose(page, 'BGR')
+  await choose(page, 'Lowest plane first')
+  await choose(page, 'By columns')
+  await expect(page.getByRole('button', { name: /^Save 112\.5 KB/ })).toBeVisible()
+  await page.getByLabel('Bytes to save').fill('16')
+  await expect(page.getByRole('button', { name: 'Save 16 bytes as a .bin file' })).toBeVisible()
+  await page.getByLabel('Bytes to skip').fill('999999999')
+  await expect(raw(page).getByText('That position is behind the last byte of this layout.')).toBeVisible()
+  await page.getByLabel('Bytes to skip').fill('-1')
+  await expect(raw(page).getByText('Bytes to skip must be a whole number.')).toBeVisible()
+  await page.getByLabel('Bytes to skip').fill('0')
+  for (const plane of [0, 1]) await page.getByRole('button', { name: `Read plane ${plane}` }).click()
+  await expect(raw(page).getByText('Choose at least one bit plane.')).toBeVisible()
+})
+
+test('raw data fits a small screen', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 740 })
+  await choose(page, 'Extract')
+  await page.getByLabel('Stego or suspected image').setInputFiles({ ...cover, buffer: hideBits(Buffer.from('Meet at the north gate at nine.\0')) })
+  await page.getByRole('button', { name: 'Search common layouts' }).click()
+  await expect(page.getByRole('region', { name: 'Preview' })).toBeVisible()
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360)
+})

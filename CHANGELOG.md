@@ -7,7 +7,15 @@
   below the last row. Version 1.2.0 called such files ordinary
 - **Standard sections:** text, color profiles, Exif and other standard sections are checked for bytes that
   do not fit them. Sections above 64 KB and repeated sections give mixed signals
+- **Readable data in a common layout:** a new finding for text and known file types that other programs
+  stored without encryption
 - The findings, the workspace, both reports and the API name each place separately
+
+### Extract
+- **Raw data:** reads the bits of any channels and planes as bytes, by rows or columns, with either bit
+  first. A preview shows them in hexadecimal and as plain text, and a button saves them as a .bin file
+- **Search common layouts:** tries 261 layouts, or 417 with transparency, and shows those with readable
+  data. ZIP, PNG and gzip files are confirmed by their own checksums and saved with their exact size
 
 ## 1.2.0 (2026-12-30)
 

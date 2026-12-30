@@ -16,6 +16,7 @@ import numpy as np
 from .. import __version__
 from ..analysis.analyze import Analysis
 from ..analysis.findings import NOTICE
+from ..analysis.layouts import describe_content, describe_layout
 from ..analysis.weighted import PLANES, WEIGHTED_METHOD
 from ..core import views
 from ..core.image import LoadedImage
@@ -31,6 +32,7 @@ METHODS = [
     "the image from the top left.",
     "Sample pair analysis on neighboring pixels (Dumitrescu, Wu and Wang, 2003).",
     WEIGHTED_METHOD,
+    "Search for readable data in the first 512 bytes of common pixel layouts.",
     "MSE and PSNR over all RGB values. SSIM with an 11 by 11 Gaussian window "
     "(Wang and others, 2004).",
 ]
@@ -94,6 +96,14 @@ def collect(
         ],
         "channels": [asdict(item) for item in analysis.channels],
         "metadata": asdict(analysis.metadata),
+        "layouts": [
+            {
+                "description": describe_layout(item.layout),
+                "result": describe_content(item.content),
+                **asdict(item),
+            }
+            for item in analysis.layouts
+        ],
         "comparison": None,
         "methods": METHODS,
     }
@@ -346,6 +356,17 @@ def to_html(data: ReportData) -> bytes:
     if metadata["entries_omitted"]:
         sections.append(f"<p>{metadata['entries_omitted']} more entries are not listed.</p>")
     sections += _extra_bytes(metadata)
+    if facts["layouts"]:
+        sections += [
+            "<h3>Readable data in the pixels</h3>",
+            table(
+                ["Layout", "Skipped bytes", "Result", "Start"],
+                [
+                    [item["description"], item["offset"], item["result"], item["preview"]]
+                    for item in facts["layouts"]
+                ],
+            ),
+        ]
     methods = "".join(f"<li>{escape(text)}</li>" for text in facts["methods"])
     sections.append(f"<h2>Methods</h2><ul>{methods}</ul>")
     return page(f"Forensic report: {image['filename']}", sections)

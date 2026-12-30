@@ -17,7 +17,7 @@ export function percent(part: number, whole: number): string {
   return value < 0.01 ? '<0.01%' : `${value.toFixed(value < 10 ? 2 : 1)}%`
 }
 
-export const CHANNEL_NAMES: Record<string, string> = { R: 'Red', G: 'Green', B: 'Blue' }
+export const CHANNEL_NAMES: Record<string, string> = { R: 'Red', G: 'Green', B: 'Blue', A: 'Alpha' }
 
 export function describeSettings({ channels, bits, planes, placement }: Settings): string {
   const lowest = planes[0] === bits - 1

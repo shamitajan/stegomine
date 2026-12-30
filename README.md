@@ -22,6 +22,9 @@ investigates images for signs of hidden data, all in one workspace.
 
 ![A recovered payload](docs/images/extract.webp)
 
+- Reads raw bits for data from other programs: any channels, bit planes, direction and bit order, with a
+  preview. A search tries the common layouts. Nothing that is recovered is ever opened or run.
+
 **Analyze**
 - Estimates how many bits were replaced in planes 0 to 5 of each color channel, and marks the rows
   where data was stored in order.
@@ -127,7 +130,8 @@ see that an encrypted one is present.
 | Playground | 12 configurations per run, without encryption |
 
 - Converting, resizing or recompressing a stego image destroys its payload.
-- Payloads made by other steganography tools can raise findings but cannot be extracted.
+- Data from other steganography tools can be read only when it is not encrypted and is stored in a regular
+  layout. Password-based placement of other tools is not supported.
 - The statistics find replaced bits in planes 0 to 5. They do not find LSB matching, which adds or
   subtracts 1, data in planes 6 and 7, or most payloads that fill about 1% of a plane.
 - Drawings, screenshots, repeated patterns, pictures of noise and pictures reduced to 256 colors can

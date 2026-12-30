@@ -4,7 +4,7 @@ import argparse
 from pathlib import Path
 
 from . import __doc__ as description
-from . import catalog, report, run
+from . import catalog, layouts, report, run
 
 
 def main() -> None:
@@ -24,6 +24,10 @@ def main() -> None:
     measure.add_argument("--workers", type=int)
     tables = commands.add_parser("report", help="print tables from saved results")
     tables.add_argument("results", type=Path)
+    raw = commands.add_parser("layouts", help="count false hits of the raw data search")
+    raw.add_argument("folder", type=Path)
+    raw.add_argument("--set", choices=catalog.SETS, default="validation")
+    raw.add_argument("--workers", type=int)
     commands.add_parser("cost", help="measure the time and memory of one analysis")
     options = parser.parse_args()
 
@@ -31,6 +35,8 @@ def main() -> None:
         catalog.fetch(options.folder)
     elif options.command == "run":
         run.run(options.folder, options.set, options.per_case, options.output, options.workers)
+    elif options.command == "layouts":
+        print(layouts.measure(options.folder, options.set, options.workers))
     elif options.command == "report":
         print(report.render(*run.read(options.results)))
     else:

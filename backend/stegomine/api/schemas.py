@@ -7,13 +7,16 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from .. import config
 from ..analysis.analyze import Analysis
+from ..analysis.content import Kind
 from ..analysis.findings import NOTICE, Level
 from ..experiments import export as exports
 from ..experiments.runner import Trial
 from ..forensics.compare import Comparison
 from ..stego.container import Header
 from ..stego.engine import MAX_HEADERS, Detection, EmbedSettings
+from ..stego.raw import Layout
 from .store import EmbedRecord, Experiment, StoredImage
 
 Placement = Literal["sequential", "scattered"]
@@ -321,6 +324,7 @@ class AnalysisOut(BaseModel):
     channels: list[ChannelOut]
     metadata: MetadataOut
     detection: DetectionOut
+    layouts: list[LayoutHitOut] = Field(description="Readable data in common layouts.")
 
     @classmethod
     def of(cls, analysis: Analysis) -> AnalysisOut:
@@ -329,6 +333,7 @@ class AnalysisOut(BaseModel):
             summary=SummaryOut.model_validate(analysis.summary),
             findings=[FindingOut.model_validate(item) for item in analysis.findings],
             channels=[ChannelOut.model_validate(item) for item in analysis.channels],
+            layouts=[LayoutHitOut.model_validate(item) for item in analysis.layouts],
             metadata=MetadataOut.model_validate(analysis.metadata),
             detection=DetectionOut.of(analysis.detection),
         )
@@ -452,6 +457,59 @@ class ReportIn(BaseModel):
     image_id: str = Field(max_length=64)
     original_id: str | None = Field(default=None, max_length=64)
     format: Literal["html", "json"] = "html"
+
+
+class LayoutIn(BaseModel):
+    channels: str = Field(default="RGB", max_length=4, description="Reading order, such as BGR.")
+    planes: list[int] = Field(default=[0], max_length=8, description="Reading order.")
+    order: Literal["rows", "columns"] = "rows"
+    first_bit: Literal["highest", "lowest"] = "highest"
+    end_marker: bool = Field(default=False, description="Every ninth bit marks the last byte.")
+    seed: str | None = Field(default=None, pattern="^[0-9a-f]{16}$")
+
+    def layout(self) -> Layout:
+        seed = bytes.fromhex(self.seed) if self.seed else None
+        return Layout(
+            self.channels, tuple(self.planes), self.order, self.first_bit, self.end_marker, seed
+        )
+
+
+class LayoutOut(Out):
+    channels: str
+    planes: list[int]
+    order: Literal["rows", "columns"]
+    first_bit: Literal["highest", "lowest"]
+    end_marker: bool
+
+
+class ContentOut(Out):
+    kind: Kind = Field(
+        description="complete: a whole file whose checksums match. signature: only the start "
+        "matches. text: the start is readable."
+    )
+    name: str | None
+    length: int | None = Field(description="Size of a complete file or of the text.")
+
+
+class LayoutHitOut(Out):
+    layout: LayoutOut
+    offset: int
+    content: ContentOut
+    preview: str
+
+
+class RawIn(BaseModel):
+    layout: LayoutIn = LayoutIn()
+    offset: int = Field(default=0, ge=0, le=2**40, description="Bytes to skip.")
+    length: int = Field(default=config.MAX_RAW_BYTES, ge=1, le=config.MAX_RAW_BYTES)
+
+
+class RawPreviewOut(BaseModel):
+    capacity_bytes: int = Field(description="Whole bytes in this layout, before the offset.")
+    available_bytes: int = Field(description="Bytes that can be saved with this request.")
+    content: ContentOut
+    preview_hex: str
+    preview_text: str = Field(description="Printable ASCII. Other bytes are dots.")
 
 
 class ExtractIn(BaseModel):

@@ -14,6 +14,7 @@ from typing import Literal
 
 from ..stego.engine import Detection
 from .content import Extra
+from .layouts import LayoutHit, describe_content, describe_layout
 from .metadata import Metadata
 from .statistics import ChannelStatistics
 from .structure import LARGE_BYTES, PixelData, SectionNote
@@ -456,6 +457,23 @@ def _sections(notes: tuple[SectionNote, ...]) -> Finding:
     )
 
 
+def readable_layouts(layouts: tuple[LayoutHit, ...]) -> Finding:
+    shown = [f"{describe_layout(hit.layout)}: {describe_content(hit.content)}" for hit in layouts]
+    more = f"; and {len(shown) - 3} more" if len(shown) > 3 else ""
+    return Finding(
+        "readable_layouts",
+        "suspected" if layouts else "ordinary",
+        "Readable data in a common layout",
+        "; ".join(shown[:3]) + more if shown else "None",
+        "Suspected when the first bits, read in one of the layouts that common programs use, start "
+        "like a known file type or with readable text.",
+        "Many programs store data without encryption, in order from the first pixel. Such data can "
+        "be read directly. Encrypted, compressed without a header, or scattered data is not found.",
+        "Areas of one color can look like text by chance, mostly in small icons. None of 1,412 "
+        "ordinary photographs and wallpapers in a test did, and 1 of 4,408 small PNG files.",
+    )
+
+
 def file_structure(metadata: Metadata) -> list[Finding]:
     trailing = metadata.trailing
     unknown = metadata.unknown_chunks
@@ -509,10 +527,13 @@ def statistical_findings(channels: tuple[ChannelStatistics, ...]) -> tuple[Findi
 
 
 def interpret(
-    channels: tuple[ChannelStatistics, ...], metadata: Metadata, detection: Detection
+    channels: tuple[ChannelStatistics, ...],
+    metadata: Metadata,
+    detection: Detection,
+    layouts: tuple[LayoutHit, ...],
 ) -> tuple[Finding, ...]:
     payload = _payload(detection)
-    others = [*statistical_findings(channels), *file_structure(metadata)]
+    others = [*statistical_findings(channels), readable_layouts(layouts), *file_structure(metadata)]
     return tuple([payload, *others] if payload else others)
 
 

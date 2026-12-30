@@ -166,3 +166,18 @@ def test_two_runs_give_the_same_rates(tmp_path, monkeypatch):
     results[0][1]["pixels"] = 100_000
     text = report.render(header, results[0])
     assert "small photographs" in text and CASES[0].name in text
+
+
+def test_layout_search_reads_the_same_pixels_as_the_application(tmp_path):
+    from stegomine.analysis.layouts import search
+    from stegomine.core.image import load_png
+    from tools.benchmark.layouts import as_loaded
+
+    data = np.frombuffer(b"Meet at the north gate at nine.\0", dtype=np.uint8)
+    pixels = photo(96, 64)
+    flat = pixels.reshape(-1)
+    bits = np.unpackbits(data)
+    flat[: len(bits)] = flat[: len(bits)] & 254 | bits
+    (tmp_path / "a.png").write_bytes(png_bytes(pixels))
+    assert search(as_loaded(tmp_path / "a.png")) == search(load_png(png_bytes(pixels)))
+    assert len(search(load_png(png_bytes(pixels)))) == 1

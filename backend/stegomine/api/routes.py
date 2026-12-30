@@ -13,6 +13,8 @@ from fastapi import APIRouter, Depends, File, Form, Query, Request, Response, Up
 
 from .. import __version__, config
 from ..analysis.analyze import Analysis, analyze
+from ..analysis.content import identify
+from ..analysis.layouts import printable, search
 from ..core import views
 from ..core.filenames import safe_filename
 from ..core.image import encode_png, load_png, pixel_hash
@@ -23,6 +25,7 @@ from ..forensics.compare import Comparison, check_same_size, compare
 from ..stego import engine
 from ..stego.container import Payload, PayloadType
 from ..stego.engine import EmbedSettings
+from ..stego.raw import RawReader
 from . import schemas
 from .store import EmbedRecord, ExperimentStore, ImageStore, StoredImage
 
@@ -331,13 +334,16 @@ def create_report(store: Store, options: schemas.ReportIn) -> Response:
     return attachment(content, suspect.filename, "report", options.format)
 
 
+MEDIA_TYPES = {"json": "application/json", "html": "text/html", "bin": "application/octet-stream"}
+
+
 def attachment(content: bytes, image_name: str, suffix: str, extension: str) -> Response:
     """A download named after the image it describes."""
     stem = image_name.rsplit(".", 1)[0]
     name = quote(safe_filename(f"{stem}-{suffix}.{extension}"), safe="")
     return Response(
         content,
-        media_type="application/json" if extension == "json" else "text/html",
+        media_type=MEDIA_TYPES[extension],
         headers={"content-disposition": f"attachment; filename*=UTF-8''{name}"},
     )
 
@@ -358,3 +364,39 @@ def extract_payload(store: Store, image_id: str, options: schemas.ExtractIn) -> 
         text=payload.content.decode("utf-8") if is_text else None,
         content_base64=base64.b64encode(payload.content).decode("ascii"),
     )
+
+
+@router.post("/images/{image_id}/raw/search")
+def search_layouts(store: Store, image_id: str) -> list[schemas.LayoutHitOut]:
+    item = store.get(image_id)
+    with heavy:
+        hits = item.result("layouts", lambda: search(item.image))
+    return [schemas.LayoutHitOut.model_validate(hit) for hit in hits]
+
+
+def _read_raw(store: ImageStore, image_id: str, options: schemas.RawIn) -> tuple[int, bytes]:
+    reader = RawReader(store.get(image_id).image, options.layout.layout())
+    return reader.capacity, reader.read(options.offset, options.length)
+
+
+@router.post("/images/{image_id}/raw/preview")
+def preview_raw(store: Store, image_id: str, options: schemas.RawIn) -> schemas.RawPreviewOut:
+    with heavy:
+        capacity, data = _read_raw(store, image_id, options)
+        content = identify(data)
+    start = data[: config.RAW_PREVIEW_BYTES]
+    return schemas.RawPreviewOut(
+        capacity_bytes=capacity,
+        available_bytes=len(data),
+        content=schemas.ContentOut.model_validate(content),
+        preview_hex=start.hex(" "),
+        preview_text=printable(start),
+    )
+
+
+@router.post("/images/{image_id}/raw/file")
+def save_raw(store: Store, image_id: str, options: schemas.RawIn) -> Response:
+    """The bytes as a download. The name never suggests a type that a computer would open."""
+    with heavy:
+        _, data = _read_raw(store, image_id, options)
+    return attachment(data, store.get(image_id).filename, "raw", "bin")

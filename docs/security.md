@@ -28,6 +28,9 @@
   service stops. The browser is told not to store them in its cache.
 - Recovered payloads are returned once and not kept by the service. STEGOMINE never opens or
   runs them. Recovered filenames are stripped of paths and control characters.
+- Raw data from an image can be harmful. It is shown as hexadecimal and plain text, saved only as a
+  `.bin` file of at most 10 MB, and never opened or run. To confirm that a ZIP or gzip file is complete,
+  its content is expanded in memory to at most 64 MB and thrown away.
 - Damaged metadata cannot stop an image from opening, because only the parts that hold pixels
   reach the image decoder. Compressed metadata is expanded to at most 1 MB. Pixel data is expanded in
   small steps, and reading stops 16 MB behind the picture.

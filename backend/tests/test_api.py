@@ -567,3 +567,77 @@ def test_expired_images_are_removed_without_any_request(app, original, monkeypat
         while store._items and time.monotonic() < deadline:
             time.sleep(0.02)
         assert not store._items
+
+
+HOSTILE_TEXT = b'<img src=x onerror="alert(1)"> run this now'
+
+
+def raw_image(client, data, channels=3):
+    pixels = noise(80, 60, channels)
+    samples = pixels[:, :, :3].reshape(-1)
+    bits = np.unpackbits(np.frombuffer(data, dtype=np.uint8))
+    samples[: len(bits)] = samples[: len(bits)] & 254 | bits
+    pixels[:, :, :3] = samples.reshape(60, 80, 3)
+    return upload(client, png_bytes(pixels), "odd name.png").json()["id"]
+
+
+def test_raw_data_journey(client):
+    image = raw_image(client, HOSTILE_TEXT + b"\0")
+    (hit,) = client.post(f"/api/v1/images/{image}/raw/search").json()
+    assert hit["layout"] == {
+        "channels": "RGB",
+        "planes": [0],
+        "order": "rows",
+        "first_bit": "highest",
+        "end_marker": False,
+    }
+    assert (hit["content"]["kind"], hit["content"]["length"]) == ("text", len(HOSTILE_TEXT))
+
+    options = {"layout": hit["layout"], "offset": hit["offset"]}
+    preview = client.post(f"/api/v1/images/{image}/raw/preview", json=options).json()
+    assert preview["capacity_bytes"] == preview["available_bytes"] == 80 * 60 * 3 // 8
+    assert bytes.fromhex(preview["preview_hex"])[: len(HOSTILE_TEXT)] == HOSTILE_TEXT
+    assert len(preview["preview_text"]) == 256
+    assert preview["content"] == hit["content"]
+
+    options["length"] = hit["content"]["length"]
+    saved = client.post(f"/api/v1/images/{image}/raw/file", json=options)
+    assert saved.content == HOSTILE_TEXT
+    assert saved.headers["content-type"] == "application/octet-stream"
+    assert saved.headers["content-disposition"] == "attachment; filename*=UTF-8''odd%20name-raw.bin"
+    assert saved.headers["x-content-type-options"] == "nosniff"
+
+    report = client.post("/api/v1/reports", json={"image_id": image, "format": "html"}).text
+    assert "Readable data in the pixels" in report
+    assert "<img src=x" not in report and "&lt;img src=x" in report
+    figures = client.post("/api/v1/reports", json={"image_id": image, "format": "json"}).json()
+    assert figures["layouts"][0]["result"] == f"readable text, {len(HOSTILE_TEXT)} bytes"
+    analysis = client.post(f"/api/v1/images/{image}/analyze").json()
+    assert analysis["layouts"] == [hit]
+    assert [f["measured"] for f in analysis["findings"]] == [
+        f["measured"] for f in figures["findings"]
+    ]
+
+
+@pytest.mark.parametrize(
+    ("options", "code"),
+    [
+        ({"offset": -1}, "invalid_request"),
+        ({"offset": 10**20}, "invalid_request"),
+        ({"offset": 10**9}, "outside_layout"),
+        ({"length": 0}, "invalid_request"),
+        ({"length": 11 * 1024 * 1024}, "invalid_request"),
+        ({"layout": {"channels": "RGBA"}}, "no_transparency"),
+        ({"layout": {"channels": "RR"}}, "invalid_channels"),
+        ({"layout": {"channels": "R" * 9}}, "invalid_request"),
+        ({"layout": {"planes": [9]}}, "invalid_planes"),
+        ({"layout": {"planes": [0] * 9}}, "invalid_request"),
+        ({"layout": {"planes": []}}, "invalid_planes"),
+        ({"layout": {"order": "spiral"}}, "invalid_request"),
+        ({"layout": {"seed": "xyz"}}, "invalid_request"),
+    ],
+)
+@pytest.mark.parametrize("action", ["preview", "file"])
+def test_bad_raw_options(client, image_id, action, options, code):
+    response = client.post(f"/api/v1/images/{image_id}/raw/{action}", json=options)
+    assert_error(response, 422, code)

@@ -139,12 +139,54 @@ export interface Metadata {
   notes: { kind: string; issue: 'foreign' | 'repeated' | 'large'; text: string; extra: ExtraBytes | null }[]
 }
 
+/** How bits are arranged in the pixels. Channels and planes are in reading order. */
+export interface Layout {
+  channels: string
+  planes: number[]
+  order: 'rows' | 'columns'
+  first_bit: 'highest' | 'lowest'
+  /** Every ninth bit says whether the byte before it was the last one. */
+  end_marker: boolean
+}
+
+/**
+ * complete: a whole file whose own checksums match. signature: only the start matches.
+ * text: the start is readable.
+ */
+export interface Content {
+  kind: 'complete' | 'signature' | 'text' | 'unknown'
+  name: string | null
+  length: number | null
+}
+
+export interface LayoutHit {
+  layout: Layout
+  offset: number
+  content: Content
+  preview: string
+}
+
+export interface RawRequest {
+  layout: Layout & { seed: string | null }
+  offset: number
+  length?: number
+}
+
+export interface RawPreview {
+  capacity_bytes: number
+  available_bytes: number
+  content: Content
+  preview_hex: string
+  preview_text: string
+}
+
 export interface Analysis {
   notice: string
   summary: { level: Level; title: string; text: string }
   findings: Finding[]
   channels: ChannelStatistics[]
   metadata: Metadata
+  layouts: LayoutHit[]
 }
 
 export interface PixelBlock {
@@ -275,10 +317,10 @@ const json = (body: unknown, signal?: AbortSignal): RequestInit => ({
 
 const postJson = <T>(path: string, body: unknown, signal?: AbortSignal) => request<T>(path, json(body, signal))
 
-async function download<T extends { format: ReportFormat }>(path: string, body: T) {
+async function download(path: string, body: unknown, fallback: string) {
   const response = await send(path, json(body))
   const name = response.headers.get('content-disposition')?.split("filename*=UTF-8''")[1]
-  return { name: name ? decodeURIComponent(name) : `report.${body.format}`, blob: await response.blob() }
+  return { name: name ? decodeURIComponent(name) : fallback, blob: await response.blob() }
 }
 
 export interface HideRequest extends Omit<Settings, 'planes'> {
@@ -380,11 +422,18 @@ export const api = {
     return request<Recipe>('/experiments/recipe', { method: 'POST', body: form })
   },
 
+  searchLayouts: (id: string) => postJson<LayoutHit[]>(`/images/${id}/raw/search`, {}),
+
+  rawPreview: (id: string, options: RawRequest, signal: AbortSignal) =>
+    postJson<RawPreview>(`/images/${id}/raw/preview`, options, signal),
+
+  rawFile: (id: string, options: RawRequest) => download(`/images/${id}/raw/file`, options, 'raw.bin'),
+
   exportExperiment: (id: string, format: ReportFormat, fingerprints: boolean) =>
-    download(`/experiments/${id}/export`, { format, fingerprints }),
+    download(`/experiments/${id}/export`, { format, fingerprints }, `experiment.${format}`),
 
   report: (id: string, originalId: string | null, format: ReportFormat) =>
-    download('/reports', { image_id: id, original_id: originalId, format }),
+    download('/reports', { image_id: id, original_id: originalId, format }, `report.${format}`),
 
   viewUrl: (id: string, channel: string, plane: number | null) =>
     `${BASE}/images/${id}/view?channel=${channel}${plane === null ? '' : `&plane=${plane}`}`,

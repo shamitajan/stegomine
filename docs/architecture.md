@@ -25,12 +25,14 @@ Browser (React)                    Python service on 127.0.0.1
 | `core/views.py` | Draws channels, bit planes and difference maps |
 | `stego/container.py` | The payload format: header, body, digest |
 | `stego/lsb.py` | Reads and writes bits, in order or scattered |
+| `stego/raw.py` | Reads the bits of any layout as bytes, for data from other programs |
 | `stego/engine.py` | Hide, detect and extract. Combines the two modules above |
 | `crypto/cipher.py` | Key derivation and authenticated encryption |
 | `analysis/statistics.py` | Measurements only |
 | `analysis/weighted.py` | Replaced bits by plane and by rows, from one scan of a channel |
 | `analysis/structure.py` | Exact checks for bytes that a PNG holds outside the picture |
 | `analysis/content.py` | Describes such bytes without opening them |
+| `analysis/layouts.py` | Tries common layouts and keeps those with readable data |
 | `analysis/findings.py` | What the measurements mean, with thresholds and wording |
 | `forensics/compare.py` | MSE, PSNR, SSIM and changed bits |
 | `forensics/html.py` | Escaped building blocks for HTML files |
