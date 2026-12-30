@@ -58,6 +58,20 @@ Settings read from an image are checked before use, so a crafted image cannot de
 256 MiB or 10 passes. A wrong password and an altered payload give the same error. The code uses the
 `cryptography` library, and tests compare it with published RFC and NIST vectors.
 
+## Review for version 1.3.0
+
+An internal review of the new parts, not an independent audit. No open finding is known to be reachable.
+
+- The new checks read every section of a PNG, so they were tried with 4,524 randomly built and damaged
+  files. 2,381 of them could be opened and were analyzed, and none gave an unexpected error.
+- Tests confirm the limits for expanded pixel data, compressed text, color profiles, ZIP and gzip files,
+  the size of raw data and its preview, and that offsets outside the image are refused.
+- Text from images is escaped in reports and shown as plain text in the workspace.
+- Three color channels are measured at the same time. The peak memory at 24 megapixels is the same as in
+  1.2.0, and 52 MB higher at 4 megapixels.
+- `npm audit` reported nothing, and `bandit` nothing in the service. `pip-audit` reported only
+  CVE-2026-137940 in Pillow, explained below. On 2026-12-30 PyPI still had no fixed release.
+
 ## Review for version 1.2.0
 
 An internal review of the new parts, not an independent audit. No open finding is known to be reachable.

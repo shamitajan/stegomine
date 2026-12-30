@@ -51,7 +51,7 @@ keeps the finished rows. The results disappear when you close the image, start a
 STEGOMINE, so export what you want to keep.
 
 Time depends mostly on the number of pixels. Twelve configurations took 2 seconds on a 0.24
-megapixel image and 95 seconds on a 24 megapixel image, on a Linux system with 4 processor cores.
+megapixel image and about 75 seconds on a 24 megapixel image, on a Linux system with 4 processor cores.
 Other computers will differ.
 
 ## Reading the results
