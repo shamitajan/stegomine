@@ -71,6 +71,10 @@ result over the original.
 and opens it in the workspace. You can then compare, analyze, extract or download it. Opening another
 result replaces it.
 
+Below **Before and after**, each alarm shows its [kind of evidence](analysis.md#kinds-of-evidence), the tests that agree, and
+how many ordinary images had the same result. The clearest alarm also shows a rough size range, which you can compare
+with the payload you hid.
+
 ### What the results do not tell you
 
 - **An ordinary result does not mean that hidden data cannot be found.** The tests are indicators, and
@@ -101,7 +105,8 @@ Someone who also has the original image could still test guesses of a short mess
 To repeat an experiment, choose the JSON file under **Repeat an experiment**, open the same original
 image and press **Run**. With your own payload, enter the same message or choose the same file first.
 STEGOMINE then says "Same result" or lists each figure that differs. Times are not compared. Files from
-1.1.0 can be repeated too, and are compared by the figures they hold.
+1.1.0 to 1.4.0 can be repeated too, and are compared by the figures they hold. Older versions cannot open files from
+1.5.0.
 
 ## Compatibility with STEGOMINE 1.0.0
 
