@@ -6,6 +6,7 @@ import json
 import re
 import tarfile
 import zipfile
+from concurrent.futures import ThreadPoolExecutor
 
 import numpy as np
 import pytest
@@ -392,6 +393,8 @@ def test_a_text_run_repeats_and_compares(text_folder, monkeypatch):
         for kind in ("prose", "UTF-8", "random bytes")
         for pattern in (texts.STANDARD, "size in 4 bytes")
     ]
+    # Windows starts new processes, which would not know the small lists of this test.
+    monkeypatch.setattr(texts, "ProcessPoolExecutor", ThreadPoolExecutor)
     monkeypatch.setattr(texts, "CASES", cases)
     monkeypatch.setattr(texts, "ANALYSIS_CASES", [texts.TextCase("prose", 200)])
     results = []
