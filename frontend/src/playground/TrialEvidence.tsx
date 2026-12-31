@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react'
 import { Download } from 'lucide-react'
 import { api, type Experiment } from '../api/client'
+import { EvidenceNotes } from '../evidence/AnalysisSections'
 import { ComparisonFacts } from '../evidence/ComparisonFacts'
 import { Button, Facts, Problem, Section } from '../ui/controls'
 import { CHANNEL_NAMES, count, describeSettings } from '../ui/format'
@@ -26,6 +27,7 @@ export function TrialEvidence({
   onOpen: () => void
 }) {
   const { trial, index } = row
+  const after = { findings: trial.findings, vocabulary: baseline.vocabulary }
   const planes = [...new Set([...trial.settings.planes, 0])]
   return (
     <>
@@ -70,9 +72,17 @@ export function TrialEvidence({
         <Facts
           rows={TESTS.map(({ id, name }) => [
             name,
-            `${outcome(baseline.findings, id).text} → ${outcome(trial.findings, id).text}`,
+            `${outcome(baseline, id).text} → ${outcome(after, id).text}`,
           ])}
         />
+        {trial.findings.filter((finding) => finding.level === 'anomaly').map((finding) => (
+          <div key={finding.id}>
+            <h3 className="font-medium">
+              {finding.title} <span className="font-normal text-muted">({baseline.vocabulary.kinds[finding.kind].label})</span>
+            </h3>
+            <EvidenceNotes finding={finding} />
+          </div>
+        ))}
         <table className="w-full text-right tabular-nums">
           <caption className="pb-1 text-left text-muted">Estimated share of replaced bits</caption>
           <thead className="text-muted">

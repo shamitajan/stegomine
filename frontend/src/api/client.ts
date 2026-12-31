@@ -130,6 +130,28 @@ export interface Finding {
   meaning: string
   innocent_explanation: string
   places: Place[]
+  /** What the finding is based on, whatever its level. */
+  kind: EvidenceKind
+  /** How much data would explain an alarm. */
+  size: { low_bytes: number; high_bytes: number; text: string } | null
+  supported_by: string[]
+  contradicted_by: string[]
+  /** How often ordinary images reach the same result. */
+  reference: { tested: number; reached: number; highest: number; highest_group: string; text: string } | null
+}
+
+export type EvidenceKind = 'confirmed' | 'observation' | 'statistical' | 'estimate'
+
+export interface Term {
+  label: string
+  short: string
+  meaning: string
+}
+
+/** The names of levels and kinds of evidence. The interface has no names of its own. */
+export interface Vocabulary {
+  levels: Record<Level, Term>
+  kinds: Record<EvidenceKind, Term>
 }
 
 /** Bytes found outside the picture. `complete` is false when reading stopped at a limit. */
@@ -220,6 +242,7 @@ export interface Analysis {
   transparency: Transparency | null
   /** Why the pixel tests give no result, or null when they apply. */
   pixel_note: string | null
+  vocabulary: Vocabulary
 }
 
 export interface PixelBlock {
@@ -278,6 +301,7 @@ export interface Experiment {
   channels: ChannelStatistics[]
   findings: Finding[]
   trials: Trial[]
+  vocabulary: Vocabulary
 }
 
 export interface Difference {

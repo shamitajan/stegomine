@@ -1,20 +1,20 @@
 import { Activity, CircleCheck, CircleHelp, Eye, Pickaxe } from 'lucide-react'
-import type { Analysis, ExtraBytes, Finding, Level, Metadata } from '../api/client'
+import type { Analysis, ExtraBytes, Finding, Level, Metadata, Vocabulary } from '../api/client'
 import { Section } from '../ui/controls'
 import { bytes, CHANNEL_NAMES, count } from '../ui/format'
 
-const LEVELS: Record<Level, { label: string; icon: typeof Eye; tone: string }> = {
-  confirmed: { label: 'Confirmed', icon: Pickaxe, tone: 'text-ore' },
-  suspected: { label: 'Suspected hidden data', icon: Eye, tone: 'text-ore' },
-  anomaly: { label: 'Statistical anomaly', icon: Activity, tone: 'text-ink' },
-  mixed: { label: 'Mixed signals', icon: CircleHelp, tone: 'text-ink' },
-  ordinary: { label: 'Nothing unusual', icon: CircleCheck, tone: 'text-muted' },
-  no_result: { label: 'No result', icon: CircleHelp, tone: 'text-muted' },
+const LOOKS: Record<Level, { icon: typeof Eye; tone: string }> = {
+  confirmed: { icon: Pickaxe, tone: 'text-ore' },
+  suspected: { icon: Eye, tone: 'text-ore' },
+  anomaly: { icon: Activity, tone: 'text-ink' },
+  mixed: { icon: CircleHelp, tone: 'text-ink' },
+  ordinary: { icon: CircleCheck, tone: 'text-muted' },
+  no_result: { icon: CircleHelp, tone: 'text-muted' },
 }
 
 export function AnalysisSections({ analysis }: { analysis: Analysis }) {
-  const { channels, metadata, summary } = analysis
-  const { icon: Icon, tone } = LEVELS[summary.level]
+  const { channels, metadata, summary, vocabulary } = analysis
+  const { icon: Icon, tone } = LOOKS[summary.level]
   return (
     <>
       <Section title="Findings">
@@ -28,26 +28,24 @@ export function AnalysisSections({ analysis }: { analysis: Analysis }) {
         <p className="text-xs text-muted">{analysis.notice}</p>
         <ul className="divide-y divide-line">
           {analysis.findings.map((finding) => (
-            <FindingItem key={finding.id} finding={finding} />
+            <FindingItem key={finding.id} finding={finding} vocabulary={vocabulary} />
           ))}
         </ul>
         <details className="text-xs">
           <summary className="text-muted hover:text-ink">How to read these labels</summary>
-          <dl className="mt-1.5 space-y-1.5">
-            {(
-              [
-                ['Confirmed', 'A valid STEGOMINE header was read from the pixels.'],
-                ['Suspected hidden data', 'The file holds bytes that do not belong to the picture. They may be harmless.'],
-                ['Statistical anomaly', 'A measurement is unusual. Ordinary images often cause this too.'],
-                ['Mixed signals', 'Only part of the evidence points to a change.'],
-              ] as const
-            ).map(([name, meaning]) => (
-              <div key={name}>
-                <dt className="font-medium">{name}</dt>
-                <dd className="text-muted">{meaning}</dd>
-              </div>
-            ))}
-          </dl>
+          {([['Kinds of evidence', vocabulary.kinds], ['Results', vocabulary.levels]] as const).map(([heading, terms]) => (
+            <div key={heading} className="mt-2">
+              <h3 className="font-semibold">{heading}</h3>
+              <dl className="mt-1 space-y-1.5">
+                {Object.values(terms).map(({ label, meaning }) => (
+                  <div key={label}>
+                    <dt className="font-medium">{label}</dt>
+                    <dd className="text-muted">{meaning}</dd>
+                  </div>
+                ))}
+              </dl>
+            </div>
+          ))}
         </details>
       </Section>
 
@@ -155,16 +153,39 @@ function ExtraBytesList({ metadata }: { metadata: Metadata }) {
   )
 }
 
-function FindingItem({ finding }: { finding: Finding }) {
-  const { label, icon: Icon, tone } = LEVELS[finding.level]
+/** What belongs beside a result: its size, what agrees or disagrees, and how common it is. */
+export function EvidenceNotes({ finding }: { finding: Finding }) {
+  const notes = [
+    ['Estimated size', finding.size?.text],
+    ['Other tests with an alarm', finding.supported_by.join('; ')],
+    ['Speaks against it', finding.contradicted_by.join('; ')],
+    ['Compared with ordinary images', finding.reference?.text],
+  ].filter(([, text]) => text)
+  if (notes.length === 0) return null
+  return (
+    <dl className="mt-1 space-y-1 text-xs">
+      {notes.map(([name, text]) => (
+        <div key={name}>
+          <dt className="inline text-muted">{name}: </dt>
+          <dd className="inline">{text}</dd>
+        </div>
+      ))}
+    </dl>
+  )
+}
+
+function FindingItem({ finding, vocabulary }: { finding: Finding; vocabulary: Vocabulary }) {
+  const { icon: Icon, tone } = LOOKS[finding.level]
   return (
     <li className="py-3 first:pt-0 last:pb-0">
       <p className={`flex items-center gap-1.5 text-xs ${tone}`}>
         <Icon aria-hidden className="size-3.5" />
-        {label}
+        <span>{vocabulary.levels[finding.level].label}</span>
+        <span className="ml-auto text-muted">{vocabulary.kinds[finding.kind].label}</span>
       </p>
       <h3 className="font-medium">{finding.title}</h3>
       <p>{finding.measured}</p>
+      <EvidenceNotes finding={finding} />
       <details className="mt-1 text-xs">
         <summary className="text-muted hover:text-ink">What this means</summary>
         <div className="mt-1.5 space-y-1.5">

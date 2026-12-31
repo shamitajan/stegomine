@@ -11,7 +11,7 @@ import numpy as np
 import pytest
 from conftest import photo, png_bytes
 
-from tools.benchmark import catalog, metrics, report, run
+from tools.benchmark import catalog, metrics, rates, report, run
 from tools.benchmark.cases import CASES, Case, hide, load
 
 SHA = "ab" * 32
@@ -465,3 +465,60 @@ def test_lost_connections_are_tried_again_and_refusals_are_not(monkeypatch):
     with pytest.raises(catalog.urllib.error.HTTPError):
         catalog._patiently(action)
     assert waits == [1]
+
+
+def test_size_ranges_are_checked_against_what_was_hidden():
+    case = Case("RG", (0, 1), "scattered", 0.25)
+    assert case.size(8_000) == 1_000
+    wide = next(case for case in CASES if case.name == "RGB plane 0, scattered, 10%")
+    small = next(case for case in CASES if case.name == "RGB plane 0, scattered, 1%")
+    size = wide.size(80_000)
+    assert size == 3_000
+
+    def row(case, low, high):
+        return {"group": "artwork", "case": case, "pixels": 80_000, "size": [low, high]}
+
+    rows = [row(wide.name, 2_000, 4_000)] * 3 + [row(wide.name, 1_000, 2_000)]
+    rows += [row(small.name, 5_000, 9_000), row("RGB plane 0, LSB matching, 1%", 1, 2)]
+    text = "\n".join(report._sizes(rows, ["artwork"]))
+    assert "| 5% filled or more | 75.0% (30% to 95%), 3 of 4 | 25.0% | 2.0 |" in text
+    assert "| under 5% filled | 0.0% (0% to 79%), 0 of 1 | 0.0% | 1.8 |" in text
+
+
+def test_the_shown_rates_are_counted_from_saved_results(monkeypatch, tmp_path):
+    def row(group, case=None, **levels):
+        return {"group": group, "case": case, "levels": {"a": "ordinary", "b": "ordinary"} | levels}
+
+    tests = [
+        row("artwork", a="anomaly", b="anomaly"),
+        row("artwork", a="mixed"),
+        row("clip art", b="anomaly"),
+        row("clip art"),
+        # None of these are ordinary images.
+        row("generated", a="anomaly"),
+        row("artwork", "some case", a="anomaly"),
+        row("small PNG files", a="anomaly"),
+    ]
+    texts = [
+        {"group": "artwork", "case": None, "text": False, "other": 0},
+        {"group": "small PNG files", "case": None, "text": False, "other": 2},
+        {"group": "artwork", "case": ["prose", 12, "RGB"], "text": True},
+    ]
+    saved = {"tests": tests, "texts": texts}
+    monkeypatch.setattr(rates, "read", lambda name: ({"set": "s", "version": "v"}, saved[name]))
+    monkeypatch.setattr(rates, "PATH", tmp_path / "rates.py")
+    rates.write("tests", "texts")
+    found = {}
+    exec((tmp_path / "rates.py").read_text(), found)  # noqa: S102
+    found = found["RATES"]
+    assert found["groups"] == {"artwork": 2, "clip art": 2}
+    assert found["any"] == {"artwork": 1, "clip art": 1}
+    assert found["alarms"] == [2, 1, 1]
+    assert found["tests"]["a"]["anomaly"] == {"artwork": 1, "clip art": 0}
+    assert found["tests"]["a"]["mixed"] == {"artwork": 1, "clip art": 0}
+    assert found["readable"] == {
+        "images": 1,
+        "found": 0,
+        "small_files": 1,
+        "found_in_small_files": 1,
+    }

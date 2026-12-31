@@ -21,6 +21,41 @@ def _percent(value: float | None) -> str:
     return "none" if value is None else f"{value:.1%}"
 
 
+def _sizes(altered: list[Row], groups: list[str]) -> Iterator[str]:
+    """How often the shown size range holds the size that was really hidden."""
+    known = {case.name: case for case in CASES if not case.matching}
+    shown = [
+        (row, case, case.size(row["pixels"]))
+        for row in altered
+        if row.get("size") and (case := known.get(row["case"]))
+    ]
+
+    def cells(part: list[tuple]) -> list[str]:
+        widths = sorted(row["size"][1] / max(1, row["size"][0]) for row, _, _ in part)
+        inside = rate(part, lambda item: item[0]["size"][0] <= item[2] <= item[0]["size"][1])
+        above = rate(part, lambda item: item[2] > item[0]["size"][1])
+        middle = f"{widths[len(widths) // 2]:.1f}" if widths else "none"
+        return [str(inside), _percent(above.value), middle]
+
+    yield from ["## Size ranges beside alarms", ""]
+    body = [
+        [name, *cells([item for item in shown if keep(item)])]
+        for name, keep in (
+            ("5% filled or more", lambda item: item[1].share >= 0.05),
+            ("under 5% filled", lambda item: item[1].share < 0.05),
+            *(
+                (
+                    f"{group}, 5% filled or more",
+                    lambda item, group=group: item[0]["group"] == group and item[1].share >= 0.05,
+                )
+                for group in groups
+            ),
+        )
+    ]
+    head = ["Replaced bits", "True size in the range", "True size is larger", "Upper to lower end"]
+    yield from _table(head, body)
+
+
 def render(header: dict, rows: list[Row]) -> str:
     tests = list(rows[0]["levels"])
     groups = list(dict.fromkeys(row["group"] for row in rows))
@@ -112,6 +147,9 @@ def render(header: dict, rows: list[Row]) -> str:
         for name in ("Precision", "F1")
     ]
     lines += _table(head, body)
+
+    if any(row.get("size") for row in altered):
+        lines += _sizes(altered, tested)
 
     speed = sorted(row["seconds"] / row["pixels"] * 1e6 for row in rows if row["pixels"] > 60_000)
     lines += [

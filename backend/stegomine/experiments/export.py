@@ -10,16 +10,17 @@ from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StringConstrai
 
 from .. import __version__, config
 from ..analysis.colors import COLOR_METHOD
-from ..analysis.findings import NOTICE, Level
+from ..analysis.evidence import KINDS, LEVELS, Kind, Level
+from ..analysis.findings import NOTICE
 from ..analysis.weighted import BANDS, PLANES, WEIGHTED_METHOD
-from ..forensics.html import CHANNEL_NAMES, LEVELS, definitions, page, percent, share, table
+from ..forensics.html import CHANNEL_NAMES, definitions, page, percent, share, table
 
 if TYPE_CHECKING:
     from ..api.store import Experiment
 
 FORMAT = "stegomine-experiment"
-# Version 1 was written by STEGOMINE 1.1.0 and can still be read.
-FORMAT_VERSION = 2
+# Version 1 was written by STEGOMINE 1.1.0, and version 2 by 1.2.0 to 1.4.0. Both can still be read.
+FORMAT_VERSION = 3
 METHODS = [
     "Data replaces bits of the chosen planes. Test data is random-looking and made from a seed.",
     "MSE and PSNR over all RGB values. SSIM with an 11 by 11 Gaussian window "
@@ -162,8 +163,30 @@ class ExportedFindingV1(Strict):
     innocent_explanation: Text
 
 
-class ExportedFinding(ExportedFindingV1):
+class ExportedFindingV2(ExportedFindingV1):
     places: Annotated[list[ExportedPlace], Field(max_length=PLANES)]
+
+
+class ExportedSize(Strict):
+    low_bytes: Count
+    high_bytes: Count
+    text: Text
+
+
+class ExportedReference(Strict):
+    tested: Count
+    reached: Count
+    highest: Share
+    highest_group: Name
+    text: Text
+
+
+class ExportedFinding(ExportedFindingV2):
+    kind: Kind
+    size: ExportedSize | None
+    supported_by: Annotated[list[Name], Field(max_length=10)]
+    contradicted_by: Annotated[list[Name], Field(max_length=10)]
+    reference: ExportedReference | None
 
 
 ChannelModel = TypeVar("ChannelModel", bound=ExportedChannelV1)
@@ -207,12 +230,16 @@ class ExportedExperimentV1(ExportedBase[ExportedChannelV1, ExportedFindingV1]):
     format_version: Literal[1]
 
 
-class ExportedExperiment(ExportedBase[ExportedChannel, ExportedFinding]):
+class ExportedExperimentV2(ExportedBase[ExportedChannel, ExportedFindingV2]):
     format_version: Literal[2]
 
 
-VERSIONS = {1: ExportedExperimentV1, 2: ExportedExperiment}
-AnyExperiment = ExportedExperimentV1 | ExportedExperiment
+class ExportedExperiment(ExportedBase[ExportedChannel, ExportedFinding]):
+    format_version: Literal[3]
+
+
+VERSIONS = {1: ExportedExperimentV1, 2: ExportedExperimentV2, 3: ExportedExperiment}
+AnyExperiment = ExportedExperimentV1 | ExportedExperimentV2 | ExportedExperiment
 
 
 def _plain(item: Any) -> Any:
@@ -296,7 +323,9 @@ def describe(settings: ExportedSettings) -> str:
 
 
 def _level(findings: list[ExportedFinding], finding_id: str) -> str:
-    return next((LEVELS[item.level] for item in findings if item.id == finding_id), "No result")
+    return next(
+        (LEVELS[item.level].label for item in findings if item.id == finding_id), "No result"
+    )
 
 
 def _decibels(value: float | None) -> str:
@@ -385,6 +414,20 @@ def to_html(data: ExportedExperiment) -> bytes:
                         f"Embed {trial.embed_ms:.1f} ms, extract {trial.extract_ms:.1f} ms",
                     ),
                 ]
+            ),
+            "<h3>Test results</h3>",
+            table(
+                ["Test", "Kind of evidence", "Result", "Measured", "Estimated size"],
+                [
+                    [
+                        item.title,
+                        KINDS[item.kind].label,
+                        LEVELS[item.level].label,
+                        item.measured,
+                        item.size.text if item.size else "",
+                    ]
+                    for item in trial.findings
+                ],
             ),
             "<h3>By channel</h3>",
             table(

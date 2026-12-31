@@ -1,6 +1,6 @@
 import { ChevronDown, ChevronUp, CircleCheck, LoaderCircle } from 'lucide-react'
 import { lazy, Suspense, useRef, useState } from 'react'
-import type { Finding, ReportFormat } from '../api/client'
+import type { Finding, Vocabulary, ReportFormat } from '../api/client'
 import { Button, Segmented } from '../ui/controls'
 import { describeSettings, percent } from '../ui/format'
 import { letter } from './configurations'
@@ -148,12 +148,12 @@ function ResultsTable({ run, onSelect }: { run: Run; onSelect: (index: number) =
           <Dash />
           <Dash />
           {TESTS.map(({ id }) =>
-            run.experiment ? <Outcome key={id} findings={run.experiment.findings} id={id} /> : <Dash key={id} />,
+            run.experiment ? <Outcome key={id} {...run.experiment} id={id} /> : <Dash key={id} />,
           )}
           <Dash />
         </tr>
         {run.rows.map((row, index) => (
-          <ResultRow key={row.configuration.id} row={row} index={index} selected={run.selected === index} onSelect={onSelect} />
+          <ResultRow key={row.configuration.id} vocabulary={run.experiment?.vocabulary} row={row} index={index} selected={run.selected === index} onSelect={onSelect} />
         ))}
       </tbody>
     </table>
@@ -162,8 +162,8 @@ function ResultsTable({ run, onSelect }: { run: Run; onSelect: (index: number) =
 
 const Dash = () => <td className="pl-4 text-muted last:pr-3">–</td>
 
-function Outcome({ findings, id }: { findings: Finding[]; id: string }) {
-  const { level, text } = outcome(findings, id)
+function Outcome({ findings, vocabulary, id }: { findings: Finding[]; vocabulary: Vocabulary; id: string }) {
+  const { level, text } = outcome({ findings, vocabulary }, id)
   return <td className={`pl-4 ${level === 'anomaly' ? 'text-ore' : level === 'no_result' ? 'text-muted' : ''}`}>{text}</td>
 }
 
@@ -171,9 +171,11 @@ function ResultRow({
   row,
   index,
   selected,
+  vocabulary,
   onSelect,
 }: {
   row: Row
+  vocabulary: Vocabulary | undefined
   index: number
   selected: boolean
   onSelect: (index: number) => void
@@ -205,7 +207,7 @@ function ResultRow({
           <td className="pl-4">{percent(row.trial.payload_bytes, row.trial.capacity_bytes)}</td>
           <td className="pl-4">{row.trial.quality.psnr?.toFixed(2) ?? 'No change'}</td>
           <td className="pl-4">{row.trial.quality.ssim?.toFixed(4) ?? '–'}</td>
-          {TESTS.map(({ id }) => <Outcome key={id} findings={row.trial.findings} id={id} />)}
+          {TESTS.map(({ id }) => vocabulary && <Outcome key={id} findings={row.trial.findings} vocabulary={vocabulary} id={id} />)}
           <td className={`pr-3 pl-4 ${row.trial.recovered ? 'text-good' : 'text-bad'}`}>
             {row.trial.recovered ? 'Verified' : 'Failed'}
           </td>
@@ -226,7 +228,7 @@ function Notes({ run }: { run: Run }) {
   const unseen = run.rows.flatMap((row, index) =>
     row.status === 'done' && !row.configuration.planes.some((plane) => EXAMINED.includes(plane)) ? [letter(index)] : [],
   )
-  const before = TESTS.filter(({ id }) => run.experiment && ['anomaly', 'mixed'].includes(outcome(run.experiment.findings, id).level))
+  const before = TESTS.filter(({ id }) => run.experiment && ['anomaly', 'mixed'].includes(outcome(run.experiment, id).level))
   if (!run.experiment) return null
   return (
     <div className="space-y-1 px-3 pt-2 text-xs text-muted">

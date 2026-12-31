@@ -16,6 +16,7 @@ import numpy as np
 from .. import __version__
 from ..analysis.analyze import Analysis
 from ..analysis.colors import COLOR_METHOD
+from ..analysis.evidence import vocabulary
 from ..analysis.findings import NOTICE
 from ..analysis.layouts import describe_content, describe_layout
 from ..analysis.weighted import PLANES, WEIGHTED_METHOD
@@ -23,8 +24,10 @@ from ..core import views
 from ..core.image import LoadedImage
 from ..stego.engine import EmbedSettings
 from .compare import Comparison
-from .html import CHANNEL_NAMES, LEVELS, definitions, page, percent, share, table
+from .html import CHANNEL_NAMES, definitions, finding, glossary, page, percent, share, table
 
+# Files without this field come from version 1.4.0 or older. Later versions only added fields.
+FORMAT_VERSION = 2
 CHANGES_CAPTION = "Changed pixels. In a reduced picture, a mark means any change in its area"
 CHANNEL_STYLES = {"R": ("#b3372e", ""), "G": ("#23713f", "7 4"), "B": ("#2b5cc4", "2 4")}
 METHODS = [
@@ -77,6 +80,7 @@ def collect(
 ) -> ReportData:
     facts: dict[str, Any] = {
         "report": "STEGOMINE forensic report",
+        "format_version": FORMAT_VERSION,
         "tool_version": __version__,
         "created_at": (now or datetime.now(UTC)).isoformat(timespec="seconds"),
         "notice": NOTICE,
@@ -111,6 +115,10 @@ def collect(
         "pixel_note": analysis.pixel_note,
         "comparison": None,
         "methods": METHODS,
+        "vocabulary": {
+            name: {key: asdict(term) for key, term in terms.items()}
+            for name, terms in vocabulary().items()
+        },
     }
     pictures = [
         ("Examined image", image.rgb),
@@ -252,14 +260,9 @@ def to_html(data: ReportData) -> bytes:
         "<h2>Findings</h2>",
         f"<p><strong>{escape(facts['summary']['title'])}.</strong> "
         f"{escape(facts['summary']['text'])}</p>",
-        *(
-            "<div class='finding'>"
-            f"<span class='level {item['level']}'>{LEVELS[item['level']]}</span>"
-            f"<h3>{escape(item['title'])}</h3><p><strong>{escape(item['measured'])}</strong></p>"
-            f"<p>{escape(item['meaning'])}</p><p>Rule: {escape(item['rule'])}</p>"
-            f"<p>Innocent explanation: {escape(item['innocent_explanation'])}</p></div>"
-            for item in facts["findings"]
-        ),
+        *map(finding, facts["findings"]),
+        "<h2>How to read these results</h2>",
+        glossary(),
         "<h2>Images</h2><div class='row'>",
         *(_picture(caption, pixels) for caption, pixels in data.pictures),
         "</div><h2>Image properties</h2>",

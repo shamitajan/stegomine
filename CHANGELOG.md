@@ -11,6 +11,18 @@
 - Not found: text that starts anywhere else in the image, scattered text, and encrypted or compressed data without a
   known file type
 
+### Evidence, in every view
+- **Four kinds of evidence:** each finding says whether it is a confirmed finding, a direct observation, a statistical
+  observation or an estimate. The workspace, the Playground, the API and both reports use the same words
+- **Compared with ordinary images:** alarms and mixed signals show how many images without hidden data had the same result,
+  and in which kind of picture. This is not the chance that an image holds hidden data, and each sentence says so
+- **Agreement:** a finding names the other tests that raise an alarm, and what speaks against it
+- **Size range:** the clearest alarm for data in order or replaced bits shows roughly how much data would explain it
+- **Honest summary:** mixed signals no longer hide behind "Nothing unusual found". The summary names them and says that
+  they are inconclusive
+- JSON reports now have a format version, and all their older fields are unchanged. Playground exports have format
+  version 3. Exports of versions 1 and 2 still open, but older versions of STEGOMINE cannot open the new ones
+
 ### Benchmark
 - **7,166 new files in two new sets:** `validation-3` for development and `test-3` for one final result, with
   photographs, artwork, clip art, screenshots and 4,161 small PNG files. None of them looks like a picture of

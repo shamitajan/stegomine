@@ -50,6 +50,20 @@ lowercase hexadecimal digits repeats the same positions. `capacity` also accepts
 Each finding has `places`: the `plane`, the `channels` and, for data stored in order, the rows from
 `start` to `end`. The list is empty when nothing is unusual. No earlier field was changed or removed.
 
+Since 1.5.0 every finding also has these fields. All older fields and levels are unchanged.
+
+| Field | Meaning |
+| --- | --- |
+| `kind` | `confirmed`, `observation`, `statistical` or `estimate`, see [Kinds of evidence](analysis.md#kinds-of-evidence) |
+| `size` | `low_bytes`, `high_bytes` and a sentence, beside some alarms. Otherwise null |
+| `supported_by` | Titles of the other pixel tests that raise an alarm |
+| `contradicted_by` | What turned an alarm into mixed signals |
+| `reference` | How many ordinary images had the same level: `tested`, `reached`, `highest`, `highest_group` and a sentence. Null when not measured |
+
+`vocabulary` holds the names and meanings of all levels and kinds. The level of a summary can now be `mixed`, which
+earlier versions reported as `ordinary` or `no_result`. JSON reports have `"format_version": 2`. Reports without that
+field come from 1.4.0 or older.
+
 Since 1.4.0 `analyze`, experiments and JSON reports have `colors`, the check for colors that JPEG cannot
 produce:
 
@@ -127,7 +141,7 @@ their last use, and removes them together with their image.
 ### Export and repeat
 
 `export` takes `format` and `fingerprints`. The JSON file has `"format": "stegomine-experiment"` and
-`"format_version": 2`. It holds the image name and hashes, the settings, the seeds and all figures.
+`"format_version": 3`. It holds the image name and hashes, the settings, the seeds and all figures.
 It never holds the payload or its name. Hashes of a message or file, and of the images that contain
 it, are `null` unless `fingerprints` is true, because they let anyone with the file check a guess.
 Someone who also has the original image could still test guesses of a short message against the
@@ -138,6 +152,6 @@ out-of-range fields are refused. With an experiment, `differences` lists every f
 same. Pixels, counts and MSE must be equal. SSIM and chi-square values may differ by one millionth,
 other decimals by one billionth. Times are never compared.
 
-Files with format version 1, from STEGOMINE 1.1.0, still open and repeat. They are compared by the
-figures they hold, and by the results of tests whose rule has not changed since. STEGOMINE 1.1.0 cannot
-read version 2.
+Files with format version 1, from STEGOMINE 1.1.0, and version 2, from 1.2.0 to 1.4.0, still open and repeat. They are compared by the
+figures they hold, and by the results of tests whose rule has not changed since. Older
+versions cannot read version 3.

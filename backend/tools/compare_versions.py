@@ -1,8 +1,8 @@
 """Compare the analysis of this version with another checkout: speed, memory and results.
 
-    git worktree add ../stegomine-1.2.0 v1.2.0
-    python -m tools.compare_versions ../../stegomine-1.2.0/backend speed IMAGE.png [IMAGE.png ...]
-    python -m tools.compare_versions ../../stegomine-1.2.0/backend equal FOLDER
+    git worktree add ../stegomine-1.4.0 v1.4.0
+    python -m tools.compare_versions ../../stegomine-1.4.0/backend speed IMAGE.png [IMAGE.png ...]
+    python -m tools.compare_versions ../../stegomine-1.4.0/backend equal FOLDER
 
 `speed` runs the whole analysis of each file in new processes, both versions in turn, and gives the
 median time and the median peak memory. `equal` measures every image of the detection benchmark in
@@ -43,6 +43,7 @@ from dataclasses import asdict
 from pathlib import Path
 import numpy as np
 from PIL import Image
+from stegomine.analysis.colors import check_colors
 from stegomine.analysis.findings import statistical_findings
 from stegomine.analysis.statistics import measure
 
@@ -54,7 +55,9 @@ def one(job):
     rgb = rgb[: round(rgb.shape[0] * share), : round(rgb.shape[1] * share)].copy()
     channels = measure(rgb)
     figures = [asdict(item) for item in channels]
-    verdicts = [asdict(item) for item in statistical_findings(channels)]
+    # Later versions add fields to a finding, so only the verdict and its figures count.
+    found = statistical_findings(channels, check_colors(rgb))
+    verdicts = [(item.id, item.level, item.measured) for item in found]
     return [hashlib.sha256(json.dumps(part).encode()).hexdigest() for part in (figures, verdicts)]
 
 if __name__ == "__main__":

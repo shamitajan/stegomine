@@ -1,8 +1,4 @@
-import type { ChannelStatistics, Finding } from '../api/client'
-
-const SHORT: Partial<Record<Finding['level'], string>> = {
-  anomaly: 'Anomaly', mixed: 'Mixed', ordinary: 'Ordinary', no_result: 'No result',
-}
+import type { ChannelStatistics, Finding, Vocabulary } from '../api/client'
 
 export const TESTS = [
   { id: 'replaced_bits', name: 'Replaced bits' },
@@ -13,9 +9,9 @@ export const TESTS = [
 ] as const
 
 /** One word for the outcome of a test. */
-export function outcome(findings: Finding[], id: string) {
+export function outcome({ findings, vocabulary }: { findings: Finding[]; vocabulary: Vocabulary }, id: string) {
   const level = findings.find((finding) => finding.id === id)?.level ?? 'no_result'
-  return { level, text: SHORT[level] ?? 'No result' }
+  return { level, text: vocabulary.levels[level].short }
 }
 
 export const estimate = (value: number | null) => (value === null ? '–' : `${(value * 100).toFixed(1)}%`)

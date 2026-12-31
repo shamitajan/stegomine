@@ -11,9 +11,11 @@ from test_experiments import API, CONFIGURATIONS, SEED, app, assert_error, clien
 from test_report import HOSTILE, Page
 
 from stegomine import config
+from stegomine.analysis.findings import ESTIMATES
 
 __all__ = ["app", "client"]
 GOLDEN = Path(__file__).parent / "data" / "experiment-1.1.0.json"
+GOLDEN_2 = GOLDEN.with_name("experiment-1.4.0.json")
 MESSAGE = b"the vault opens at nine"
 
 
@@ -111,13 +113,30 @@ def test_changed_plane_estimates_are_noticed(client, saved, path):
     assert [item["figure"] for item in found] == ["Replaced bits"]
 
 
+def test_files_from_version_2_give_the_same_result(client):
+    old = json.loads(GOLDEN_2.read_bytes())
+    assert (old["format_version"], old["tool_version"]) == (2, "1.4.0")
+    assert "places" in old["original"]["findings"][0]
+    assert "kind" not in old["original"]["findings"][0]
+    experiment = run_all(client, stable_scene())
+    assert check(client, json.dumps(old), experiment).json()["differences"] == []
+
+
 def test_versions_do_not_mix(client, saved):
     """Each version has its exact fields."""
-    old = json.loads(GOLDEN.read_bytes())
-    old["format_version"] = 2
-    assert_error(check(client, json.dumps(old)), 422, "invalid_recipe")
-    saved["format_version"] = 1
-    assert_error(check(client, json.dumps(saved)), 422, "invalid_recipe")
+    files = [json.loads(GOLDEN.read_bytes()), json.loads(GOLDEN_2.read_bytes()), saved]
+    for number, file in enumerate(files, 1):
+        for other in {1, 2, 3} - {number}:
+            changed = json.dumps(file | {"format_version": other})
+            assert_error(check(client, changed), 422, "invalid_recipe")
+
+
+def test_export_holds_the_evidence_of_each_finding(client, saved):
+    assert saved["format_version"] == 3
+    shown = client.post(f"{API}/experiments/recipe", files={"file": ("a.json", json.dumps(saved))})
+    assert shown.status_code == 200
+    for item in saved["trials"][0]["findings"]:
+        assert item["kind"] == ("estimate" if item["id"] in ESTIMATES else "statistical")
 
 
 def test_changed_figures_are_listed(client, saved):
@@ -211,7 +230,7 @@ def put(data, path, value):
     ("path", "value"),
     [
         (["format"], "other"),
-        (["format_version"], 3),
+        (["format_version"], 4),
         (["format_version"], True),
         (["extra"], 1),
         (["trials"], []),

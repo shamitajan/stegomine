@@ -5,14 +5,8 @@ from __future__ import annotations
 from html import escape
 from typing import Any
 
-LEVELS = {
-    "confirmed": "Confirmed",
-    "suspected": "Suspected hidden data",
-    "anomaly": "Statistical anomaly",
-    "mixed": "Mixed signals",
-    "ordinary": "Nothing unusual",
-    "no_result": "No result",
-}
+from ..analysis.evidence import KINDS, LEVELS
+
 CHANNEL_NAMES = {"R": "Red", "G": "Green", "B": "Blue"}
 
 
@@ -39,13 +33,46 @@ def share(value: float | None) -> str:
     return percent(None if value is None else min(1.0, max(0.0, value)))
 
 
+def finding(item: dict[str, Any]) -> str:
+    """One finding, in the same order and words as in the application."""
+    lines = [f"<strong>{escape(item['measured'])}</strong>"]
+    if item["size"]:
+        lines.append(f"Estimated size: {escape(item['size']['text'])}")
+    if item["supported_by"]:
+        lines.append(f"Other tests with an alarm: {escape('; '.join(item['supported_by']))}")
+    if item["contradicted_by"]:
+        lines.append(f"Speaks against it: {escape('; '.join(item['contradicted_by']))}")
+    if item["reference"]:
+        lines.append(f"Compared with ordinary images: {escape(item['reference']['text'])}")
+    lines += [
+        escape(item["meaning"]),
+        f"Rule: {escape(item['rule'])}",
+        f"Innocent explanation: {escape(item['innocent_explanation'])}",
+    ]
+    return (
+        f"<div class='finding'><span class='level {item['level']}'>"
+        f"{LEVELS[item['level']].label}</span><h3>{escape(item['title'])}</h3>"
+        f"<p class='kind'>{KINDS[item['kind']].label}</p>"
+        + "".join(f"<p>{line}</p>" for line in lines)
+        + "</div>"
+    )
+
+
+def glossary() -> str:
+    """What the labels mean."""
+    return "".join(
+        f"<h3>{heading}</h3>" + definitions([(term.label, term.meaning) for term in terms.values()])
+        for heading, terms in (("Kinds of evidence", KINDS), ("Results", LEVELS))
+    )
+
+
 STYLE = """
 :root{color-scheme:light}*{box-sizing:border-box}
 body{margin:0 auto;padding:40px 24px;max-width:900px;color:#1a1d1f;background:#fff;
 font:14px/1.5 system-ui,sans-serif}
 h1{font-size:26px;margin:0}h2{font-size:18px;margin:36px 0 10px}
 h3{font-size:14px;margin:20px 0 6px}.finding h3{margin:0}
-.sub,figcaption,dt{color:#555c62}.notice{border:1px solid #b98425;background:#fdf6e8;
+.sub,.kind,figcaption,dt{color:#555c62}.notice{border:1px solid #b98425;background:#fdf6e8;
 padding:12px 16px;border-radius:4px;margin:20px 0}
 dl{display:grid;grid-template-columns:200px minmax(0,1fr);gap:4px 16px;margin:0}
 dd{margin:0;overflow-wrap:anywhere}

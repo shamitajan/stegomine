@@ -28,6 +28,10 @@ class Case:
         planes = "+".join(str(plane) for plane in sorted(self.planes))
         return f"{self.channels} plane {planes}, {self.placement}, {self.share * 100:g}%"
 
+    def size(self, pixels: int) -> float:
+        """How many bytes are hidden in an image of so many pixels."""
+        return pixels * len(self.channels) * len(self.planes) * self.share / 8
+
     @property
     def matching(self) -> bool:
         """LSB matching adds or subtracts 1. Everything else here replaces bits."""

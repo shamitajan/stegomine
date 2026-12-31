@@ -10,7 +10,9 @@ from pydantic import BaseModel, ConfigDict, Field
 from .. import config
 from ..analysis.analyze import Analysis
 from ..analysis.content import Kind
-from ..analysis.findings import NOTICE, Level
+from ..analysis.evidence import Kind as EvidenceKind
+from ..analysis.evidence import Level, vocabulary
+from ..analysis.findings import NOTICE
 from ..experiments import export as exports
 from ..experiments.runner import Trial
 from ..forensics.compare import Comparison
@@ -324,6 +326,35 @@ class PlaceOut(Out):
     end: float | None
 
 
+class SizeRangeOut(Out):
+    low_bytes: int
+    high_bytes: int
+    text: str
+
+
+class ReferenceOut(Out):
+    tested: int = Field(description="Ordinary images in the test.")
+    reached: int = Field(description="Those with the same level in the same test.")
+    highest: float = Field(description="The share in the kind of picture where it is highest.")
+    highest_group: str
+    text: str
+
+
+class TermOut(Out):
+    label: str
+    short: str
+    meaning: str
+
+
+class VocabularyOut(BaseModel):
+    levels: dict[Level, TermOut]
+    kinds: dict[EvidenceKind, TermOut]
+
+    @classmethod
+    def current(cls) -> VocabularyOut:
+        return cls.model_validate(vocabulary(), from_attributes=True)
+
+
 class FindingOut(Out):
     id: str
     level: Level
@@ -333,6 +364,13 @@ class FindingOut(Out):
     meaning: str
     innocent_explanation: str
     places: list[PlaceOut] = Field(description="Planes, channels and rows that are unusual.")
+    kind: EvidenceKind = Field(description="What the finding is based on, whatever its level.")
+    size: SizeRangeOut | None = Field(description="How much data would explain an alarm.")
+    supported_by: list[str] = Field(description="Other pixel tests that raise an alarm too.")
+    contradicted_by: list[str] = Field(description="What speaks against an alarm.")
+    reference: ReferenceOut | None = Field(
+        description="How often ordinary images reach the same result. Null when not measured."
+    )
 
 
 class SummaryOut(Out):
@@ -365,6 +403,7 @@ class AnalysisOut(BaseModel):
     transparency: TransparencyOut | None = Field(description="Null without transparency.")
     pixel_note: str | None = Field(description="Why the pixel tests give no result.")
     layouts: list[LayoutHitOut] = Field(description="Readable data in common layouts.")
+    vocabulary: VocabularyOut = Field(description="Names of the levels and kinds of evidence.")
 
     @classmethod
     def of(cls, analysis: Analysis) -> AnalysisOut:
@@ -381,6 +420,7 @@ class AnalysisOut(BaseModel):
             layouts=[LayoutHitOut.model_validate(item) for item in analysis.layouts],
             metadata=MetadataOut.model_validate(analysis.metadata),
             detection=DetectionOut.of(analysis.detection),
+            vocabulary=VocabularyOut.current(),
         )
 
 
@@ -432,6 +472,7 @@ class ExperimentOut(BaseModel):
     channels: list[ChannelOut] = Field(description="Statistics of the unchanged image.")
     findings: list[FindingOut]
     trials: list[TrialOut]
+    vocabulary: VocabularyOut
 
     @classmethod
     def of(cls, item: Experiment) -> ExperimentOut:
@@ -450,6 +491,7 @@ class ExperimentOut(BaseModel):
             channels=[ChannelOut.model_validate(channel) for channel in item.channels],
             findings=[FindingOut.model_validate(finding) for finding in item.findings],
             trials=[TrialOut.of(i, trial) for i, trial in enumerate(item.trials, 1)],
+            vocabulary=VocabularyOut.current(),
         )
 
 

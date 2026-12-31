@@ -54,6 +54,9 @@ def main() -> None:
     against.add_argument("new", type=Path)
     tables = commands.add_parser("report", help="print tables from saved results")
     tables.add_argument("results", type=Path)
+    shown = commands.add_parser("rates", help="write the rates that the application shows")
+    shown.add_argument("tests", type=Path, help="results of `run`")
+    shown.add_argument("texts", type=Path, help="results of `texts`")
     raw = commands.add_parser("layouts", help="count false hits of the raw data search")
     raw.add_argument("folder", type=Path)
     raw.add_argument("--set", choices=catalog.SETS, default="validation")
@@ -77,6 +80,11 @@ def main() -> None:
         )
     elif options.command == "compare-texts":
         print(texts.compare(*(run.read(path)[1] for path in (options.old, options.new))))
+    elif options.command == "rates":
+        # Older versions that --engine measures do not hold this table.
+        from . import rates
+
+        rates.write(options.tests, options.texts)
     elif options.command == "layouts":
         print(layouts.measure(options.folder, options.set, options.workers))
     elif options.command == "report":

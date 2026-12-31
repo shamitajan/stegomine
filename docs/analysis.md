@@ -2,13 +2,45 @@
 
 Every analysis reads the decoded pixels as RGB, 8 bits per channel. Transparency is measured separately.
 
-## Three kinds of result
+## Kinds of evidence
+
+Every finding names what it is based on. The workspace, the Playground, the API and both reports use the same words.
+
+| Kind | Findings | What it can say |
+| --- | --- | --- |
+| Confirmed finding | A valid STEGOMINE header. A whole file in the pixels whose own checksums match | What is stored, not why |
+| Direct observation | Bytes outside the picture, sections of the file, readable data, transparency | What the file holds. Its meaning is open |
+| Statistical observation | Data in order, chi-square, colors that JPEG cannot produce | That a measurement differs from ordinary images |
+| Estimate | Replaced bits by plane, sample pairs, size of hidden data | A value with an error |
+
+Statistical observations and estimates never prove hidden data, however many of them agree.
+
+Beside the measurement, a finding can show:
+
+- **Compared with ordinary images:** how many images without hidden data had the same result in the same test, and in which
+  kind of picture it happens most. The rates come from the [benchmark](benchmark.md). They are **not** the chance that
+  this image holds hidden data. That also depends on how common hidden data is, which nobody can read from an image.
+- **Other tests with an alarm.** The tests read the same pixels, and two of them need support from the estimate of
+  replaced bits. Agreement makes an alarm rarer in ordinary images, but the tests are not independent witnesses.
+- **Speaks against it:** the check that turned an alarm into mixed signals
+- **Estimated size:** only beside an alarm for data in order or for replaced bits, and only for the clearer of the two. It
+  is a range, and it means nothing when the alarm is false.
+
+**How the size range is made.** For data in order, the rows that stand out are counted, and for scattered data the estimated
+share of replaced bits. The lower end takes 0.75 or 0.7 times the channels that stand out in the strongest plane, because the
+picture itself can make other planes stand out. The upper end takes 1.5 or 1.6 times all three channels in all of these
+planes, because data in a channel can go unnoticed. These factors were chosen with the test images of
+version 1.4.0.
+
+## Results
 
 - **Confirmed:** a valid STEGOMINE header was read. Its signature, checksum and every field match.
 - **Suspected hidden data:** the file holds bytes that do not belong to the picture, such as data
   after the image, nonstandard sections, readable data in the pixels or a damaged STEGOMINE header. They may be harmless.
 - **Statistical anomaly:** a measurement is unusual. It does not prove hidden data, and its value
   is not the probability that data is hidden.
+- **Mixed signals:** only part of the evidence points to a change, or something speaks against it. The summary says "No
+  alarm, but some checks are inconclusive" and names them. Many ordinary images give this result.
 
 Finding nothing does not show that an image is free of hidden data.
 

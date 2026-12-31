@@ -95,9 +95,11 @@ test('findings separate confirmed payloads from statistics', async ({ page }) =>
   await page.getByRole('radio', { name: 'Original', exact: true }).last().check()
   await page.getByRole('button', { name: 'Analyze image' }).click()
   await expect(findings.getByText('Confirmed STEGOMINE payload')).toHaveCount(0)
-  await expect(findings.getByText(/Nothing unusual found|Statistical anomaly only/)).toBeVisible()
+  await expect(findings.getByText(/Nothing unusual found|Statistical anomaly only|No alarm, but some checks are inconclusive/)).toBeVisible()
   await findings.getByText('How to read these labels').click()
   await expect(findings.getByText('A valid STEGOMINE header was read from the pixels.')).toBeVisible()
+  for (const kind of ['Confirmed finding', 'Direct observation', 'Statistical observation', 'Estimate'])
+    await expect(findings.getByRole('term').filter({ hasText: new RegExp(`^${kind}$`) })).toBeVisible()
 })
 
 test('a recovered message opens on small screens', async ({ page }) => {

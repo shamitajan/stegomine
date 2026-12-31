@@ -36,7 +36,8 @@ test('configurations are compared with each other and with the original', async 
   await row(page, 'plane 3').click()
   await expect(evidence(page).getByRole('heading', { name: 'E: RGB, plane 3, scattered' })).toBeVisible()
   await expect(evidence(page).getByText('Every byte, digest valid')).toBeVisible()
-  await expect(evidence(page).getByText(/^Replaced bits/)).toBeVisible()
+  await expect(evidence(page).getByText(/^Replaced bits/).first()).toBeVisible()
+  await expect(evidence(page).getByText(/^About [\d,]+ to [\d,]+ bytes, if this alarm is right/)).toBeVisible()
   // Every plane that the tests read holds data in one row, and that row shows it.
   for (const plane of [2, 3, 4, 5]) await expect(row(page, `plane ${plane}`)).toContainText('Anomaly')
   await row(page, 'plane 6').click()

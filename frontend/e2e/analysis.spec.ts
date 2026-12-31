@@ -291,6 +291,15 @@ test('data in one plane is marked in the grid, the chart and both reports', asyn
   await expect(statistics.locator('.recharts-reference-area')).toHaveCount(0)
 
   const json = JSON.parse((await saveDownload(page, () => page.getByRole('button', { name: 'Save as JSON' }).click())).data.toString())
+  // Kind, size and comparison read the same in the workspace and in the report.
+  for (const finding of json.findings) {
+    const item = findings.getByRole('listitem').filter({ has: page.getByRole('heading', { name: finding.title, exact: true }) })
+    await expect(item).toContainText(json.vocabulary.kinds[finding.kind].label)
+    await expect(item).toContainText(json.vocabulary.levels[finding.level].label)
+    for (const note of [finding.size?.text, finding.reference?.text, ...finding.supported_by, ...finding.contradicted_by])
+      if (note) await expect(item).toContainText(note)
+  }
+  expect(json.findings.filter((finding: { size: unknown }) => finding.size)).toHaveLength(1)
   await choose(page, 'Bit planes')
   const grid = statistics.getByRole('table', { name: 'Replaced bits by plane' })
   for (const channel of json.channels)

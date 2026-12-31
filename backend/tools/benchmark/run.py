@@ -84,6 +84,8 @@ def figures(rgb: np.ndarray) -> dict[str, Any]:
     colors = check_colors(rgb)
     findings = statistical_findings(channels, colors)
     seconds = time.perf_counter() - started
+    # Versions before 1.5.0 show no size.
+    sizes = [size for finding in findings if (size := getattr(finding, "size", None))]
     saved = []
     for channel in channels:
         values = asdict(channel)
@@ -99,6 +101,7 @@ def figures(rgb: np.ndarray) -> dict[str, Any]:
         "levels": {finding.id: finding.level for finding in findings},
         "channels": saved,
         "colors": asdict(colors),
+        "size": [sizes[0].low_bytes, sizes[0].high_bytes] if sizes else None,
     }
 
 

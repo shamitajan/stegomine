@@ -55,13 +55,15 @@ The [Playground guide](docs/playground.md) explains the settings, the results an
 
 ## Read findings with care
 
-STEGOMINE separates three kinds of result:
+Each finding says what it is based on: a **confirmed finding**, a **direct observation**, a **statistical observation** or
+an **estimate**. Only data whose own checksums match is confirmed. The results are:
 
 | Result | Meaning |
 | --- | --- |
 | **Confirmed** | A valid STEGOMINE header was read from the pixels |
 | **Suspected hidden data** | The file holds bytes that do not belong to the picture. They may be harmless |
 | **Statistical anomaly** | A measurement is unusual. This is not proof, and not a probability |
+| **Mixed signals** | Only part of the evidence points to a change. Many ordinary images give this |
 
 In a test with 4,122 ordinary images, 1.2% showed a statistical anomaly although nothing was hidden. It was
 2.7% with version 1.3.0. Artwork is the exception, with about one in five. LSB matching is found in most
