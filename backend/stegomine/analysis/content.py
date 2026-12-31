@@ -63,11 +63,14 @@ TEXT_MINIMUM, TEXT_VARIETY, TEXT_LETTERS, TEXT_COMMON = 12, 8, 0.75, 0.3
 SCORE_SUPPORT = 8.0
 ENCODED = re.compile(rb"[A-Za-z0-9+/=_\-\r\n]*")
 JSON_MINIMUM, JSON_VARIETY = 8, 5
+# Parsed JSON can take 100 times the memory of its text. Longer JSON is still readable text.
+JSON_MAXIMUM = 1_000_000
 SIZED_VARIETY = 5
 LINE_BREAKS = b"\t\n\r"
 CHARACTERS = LINE_BREAKS + bytes(range(32, 127))
 ASCII_TEXT = re.compile(rb"[^\t\n\r\x20-\x7e]")
-UTF8_TEXT = re.compile(rb"(?:[\t\n\r\x20-\x7e]|[\xc2-\xdf][\x80-\xbf]|[\xe0-\xef][\x80-\xbf]{2})*")
+# The last + forbids going back, which would need 100 times the memory of the data.
+UTF8_TEXT = re.compile(rb"(?:[\t\n\r\x20-\x7e]|[\xc2-\xdf][\x80-\xbf]|[\xe0-\xef][\x80-\xbf]{2})*+")
 # These two join or part letters in some scripts, and the next two set the writing direction.
 INVISIBLE = "\u200c\u200d\u200e\u200f"
 
@@ -196,7 +199,7 @@ def _json_length(text: str) -> int:
     if text[:1] not in ("{", "["):
         return 0
     try:
-        value, end = json.JSONDecoder().raw_decode(text)
+        value, end = json.JSONDecoder().raw_decode(text[:JSON_MAXIMUM])
     except (ValueError, RecursionError):
         return 0
     return end if value and end >= JSON_MINIMUM and len(set(text[:end])) >= JSON_VARIETY else 0

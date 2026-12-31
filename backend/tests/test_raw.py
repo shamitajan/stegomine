@@ -1,6 +1,7 @@
 """Bytes read from chosen layouts must equal the bytes that an independent writer stored."""
 
 import io
+import tracemalloc
 import zipfile
 import zlib
 from itertools import permutations, product
@@ -414,3 +415,24 @@ def test_images_made_with_other_programs(name, start, marker):
     assert data[:size] == start + TEXT
     assert not marker or data == TEXT
     assert hit.content.length >= size
+
+
+def test_large_texts_need_little_memory():
+    megabyte = 1024 * 1024
+    for unit, name in ((b"the cat sat on ", "Readable text"), (b'{"a":1},', None)):
+        data = (b"[" if name is None else b"") + unit * (4 * megabyte // len(unit))
+        tracemalloc.start()
+        found = identify(data)
+        peak = tracemalloc.get_traced_memory()[1]
+        tracemalloc.stop()
+        assert found.name == name
+        assert peak < 80 * megabyte
+
+
+def test_only_the_start_of_long_json_is_parsed():
+    short = b"[" + b"12," * 100 + b"3]"
+    assert identify(short).name == "JSON data"
+    # A longer file is still found as text when its characters look like it.
+    entry = b'{"name": "alice", "city": "Rome", "age": 31},\n'
+    long = b"[" + entry * (content.JSON_MAXIMUM // len(entry) + 5) + b"{}]"
+    assert (identify(long).name, identify(long).length) == ("Readable text", len(long))

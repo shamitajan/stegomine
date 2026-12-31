@@ -58,6 +58,21 @@ Settings read from an image are checked before use, so a crafted image cannot de
 256 MiB or 10 passes. A wrong password and an altered payload give the same error. The code uses the
 `cryptography` library, and tests compare it with published RFC and NIST vectors.
 
+## Review for version 1.5.0
+
+An internal review of the new parts, not an independent audit. No open finding is known to be reachable.
+
+- **Found and fixed before the release:** the first version of the new text search needed about 1.1 GB of memory for
+  10 MB of readable bytes, or of JSON. The search for readable characters no longer goes back, and only the first
+  million characters are parsed as JSON. A test limits the memory.
+- Text from an image is never run. The preview and the reports show it as plain text, and characters that change the
+  direction of writing are replaced.
+- Deeply nested, very long and invalid JSON is refused without an error. The new and the first version gave the same
+  answer for 106,120 random, damaged and real texts.
+- The new fields of exported experiments have fixed types and lengths, as all others.
+- `npm audit` reported nothing, and `bandit` nothing in the service. `pip-audit` reported only
+  CVE-2026-137940 in Pillow, explained below. On 2026-12-31 it still had no fixed release.
+
 ## Review for version 1.4.0
 
 An internal review of the new parts, not an independent audit. No open finding is known to be reachable.
