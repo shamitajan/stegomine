@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.4.0 (unreleased)
+## 1.4.0 (2026-12-31)
 
 ### Analyze
 - **Colors that JPEG cannot produce:** a new test finds changed values in pictures that were opened from a
