@@ -100,7 +100,7 @@ def _notice() -> str:
     return (
         "Statistical results are indicators, not proof. Ordinary images can trigger them, and "
         f"hidden data can avoid them. In a test with {images:,} ordinary images, {alarms:,} "
-        f"({share(alarms, images)}) showed a statistical anomaly, most often {worst}."
+        f"({share(alarms, images)}) showed a statistical anomaly, most often in {worst}."
     )
 
 

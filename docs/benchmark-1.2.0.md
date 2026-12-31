@@ -2,7 +2,7 @@
 
 How often the statistical tests of STEGOMINE 1.2.0 are right and wrong. Version 1.3.0 uses the same
 tests with the same results, except that palette images get no result. Version 1.4.0 has new tests and its
-own [benchmark](benchmark.md) with new images. The rules were fixed before
+own [benchmark](benchmark-1.4.0.md) with new images. The rules were fixed before
 the test images were measured, and the test images were measured once.
 
 **In short:** of 1,412 different unchanged pictures, 50 (3.5%) raised a false alarm, against 135

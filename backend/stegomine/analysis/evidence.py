@@ -141,7 +141,7 @@ def reference(test: str, level: Level) -> Reference | None:
     text = f"{reached:,} of {tested:,} ordinary images in a test had the same result here"
     if reached:
         most = share(counts[group], sizes[group])
-        text += f" ({share(reached, tested)}), most often {group} ({most})"
+        text += f" ({share(reached, tested)}), most often in {group} ({most})"
     text += ". This is not the chance that this image holds hidden data."
     return Reference(tested, reached, highest, group, text)
 

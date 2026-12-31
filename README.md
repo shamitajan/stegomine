@@ -65,10 +65,13 @@ an **estimate**. Only data whose own checksums match is confirmed. The results a
 | **Statistical anomaly** | A measurement is unusual. This is not proof, and not a probability |
 | **Mixed signals** | Only part of the evidence points to a change. Many ordinary images give this |
 
-In a test with 4,122 ordinary images, 1.2% showed a statistical anomaly although nothing was hidden. It was
-2.7% with version 1.3.0. Artwork is the exception, with about one in five. LSB matching is found in most
+In a test with 5,370 ordinary images, 0.8% showed a statistical anomaly although nothing was hidden. It was 7% of the
+screenshots and 4% of the artwork, and one in five in an earlier collection of artwork. LSB matching is found in most
 photographs that came unchanged from a JPEG file, and practically never after resizing or recoloring.
 Small scattered payloads are usually missed elsewhere.
+
+Unencrypted text, code and JSON of 24 characters or more was found in 96% to 100% of the tests, when it starts at the
+first pixel in one of the searched layouts. Text at another position, scattered text and encrypted data are not found.
 An ordinary result never means that hidden data cannot be found. See the
 [full results](docs/benchmark.md).
 

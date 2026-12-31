@@ -198,10 +198,11 @@ cause a finding. The findings above use the more exact estimate of replaced bits
 
 ## Evaluation
 
-In a test with 4,122 ordinary images made from 1,642 pictures, 1.2% showed a statistical anomaly although
-nothing was hidden. It was 2.7% with version 1.3.0. Artwork had 21.7%. LSB matching with 1% of the values was
-found in 97.5% of the photographs that came unchanged from a JPEG file, and in 1% to 2% after resizing, recoloring
-or reducing, which is no more than false alarms. The rules were fixed before these pictures were measured.
+In a test with 5,370 ordinary images made from 2,211 pictures, 0.8% showed a statistical anomaly although
+nothing was hidden. Screenshots had 7.1% and artwork 4.1%. With other pictures, the same rules gave 1.2%, and 21.7% in
+artwork, so the rate depends much on the collection. LSB matching with 1% of the values was found in 98% to 100% of the
+photographs that came unchanged from a JPEG file, and in none of those that were resized, recolored or reduced. The rules
+were fixed before these pictures were measured.
 
 [Detection benchmark](benchmark.md) has the full results, the method and the weak groups.
 
@@ -274,26 +275,26 @@ The result has three strengths, and the wording keeps them apart:
 - **Recognized start:** only the first bytes match a known type
 - **Readable text:** the start reads like text, which can happen by chance
 
-**Results during development.** Texts from real files were hidden in pictures of the set `validation-3`, from the first
-pixel and with random data behind them. Neither the texts nor the pictures were used to make the table. The rules were
-adjusted once after a look at these results, so the final figures come from another set.
+**Results.** Texts from real files were hidden in the lowest bit of red, green and blue, from the first pixel and with
+random data behind them. Neither the texts nor the pictures were used to make the rules, and they were measured once.
 
 | Text, 40 characters | 1.4.0 | 1.5.0 |
 | --- | --- | --- |
-| Prose and short messages | 100% | 100% |
-| Python, JavaScript, C, Go | 82%, 70%, 80%, 60% | 100%, 99%, 96%, 100% |
-| JSON from files, JSON messages | 12%, 4% | 100%, 100% |
-| HTML, XML, YAML, CSV | 77%, 47%, 89%, 36% | 100%, 94%, 100%, 98% |
-| Text in other scripts | 6% | 98% |
+| Prose, short messages | 100%, 99% | 100%, 100% |
+| Python, JavaScript, C, Go | 82%, 72%, 84%, 74% | 100% each |
+| JSON files, JSON messages | 7%, 8% | 98%, 100% |
+| HTML, XML, YAML, CSV | 60%, 53%, 88%, 69% | 100%, 98%, 100%, 99% |
+| Text in other scripts | 2% | 100% |
 | Base64, hexadecimal | 100%, 100% | 100%, 100% |
 | Compressed or random bytes | 0% | 0% |
 
-Without hidden data, 1 of 2,767 pictures had a false find, a small icon. With 1.4.0 it was none.
+Without hidden data, 1 of 8,124 pictures had a false find, a small icon. With 1.4.0 there were 3. The results hold for
+these kinds of text and layouts. The [benchmark](benchmark.md) lists them by length, layout and kind of picture.
 
-**What is missed.** Texts of 12 characters are found less often, above all code, tables and markup. Long runs of letters
-without words, such as DNA and protein sequences, are now missed more often than by 1.4.0. Encrypted data, compressed
-data without a signature, scattered data and data that starts further into the image are not found. Any layout can still
-be read by hand in Extract.
+**What is missed.** Texts of 12 characters are found less often, above all JSON files and XML with 70% and 78%. Long runs
+of letters without words, such as DNA and protein sequences, are missed more often than by 1.4.0. Encrypted data,
+compressed data without a signature, scattered data and data that starts further into the image are not found. Any
+layout can still be read by hand in Extract.
 
 ## File contents
 

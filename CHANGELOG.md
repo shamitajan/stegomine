@@ -10,6 +10,10 @@
 - Whole JSON is named "JSON data", and the preview shows text in any script
 - Not found: text that starts anywhere else in the image, scattered text, and encrypted or compressed data without a
   known file type
+- **Measured on new pictures and texts:** with 40 characters, excerpts of JSON files are found in 98% of the tests instead of
+  7%, compact JSON in 100% instead of 8% and source code in 100% instead of 72% to 84%. 1 of 8,124 unchanged pictures had
+  a false find, against 3. Of the texts that 1.4.0 found, 60 are missed now, mostly with 12 characters. See
+  [Detection benchmark](docs/benchmark.md)
 
 ### Evidence, in every view
 - **Four kinds of evidence:** each finding says whether it is a confirmed finding, a direct observation, a statistical
@@ -52,7 +56,7 @@
 ### Benchmark
 - **Results on 1,642 new pictures, measured once:** false alarms fell from 2.7% to 1.2% of 4,122 images. LSB matching
   with 1% of the values is found in 97.5% of the photographs that came unchanged from a JPEG file. In clip art and
-  screenshots, a little less hidden data is reported. See [Detection benchmark](docs/benchmark.md)
+  screenshots, a little less hidden data is reported. See [Detection benchmark](docs/benchmark-1.4.0.md)
 - 2,488 new images in two new sets, cases for LSB matching in order, and views for resized and recolored
   pictures
 
