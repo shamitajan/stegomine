@@ -2,6 +2,15 @@
 
 ## 1.5.0 (unreleased)
 
+### Analyze and Extract
+- **Short text, code and data:** the search for readable data now judges which characters follow each other. It finds
+  most prose, source code, JSON, YAML, tables and markup from about 24 characters on, and text in other scripts
+- **More layouts:** such text now counts in every single plane. Version 1.4.0 looked for it only in planes 0 and 1 and in
+  the lowest three together
+- Whole JSON is named "JSON data", and the preview shows text in any script
+- Not found: text that starts anywhere else in the image, scattered text, and encrypted or compressed data without a
+  known file type
+
 ### Benchmark
 - **7,166 new files in two new sets:** `validation-3` for development and `test-3` for one final result, with
   photographs, artwork, clip art, screenshots and 4,161 small PNG files. None of them looks like a picture of

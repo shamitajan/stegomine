@@ -14,7 +14,7 @@ from fastapi import APIRouter, Depends, File, Form, Query, Request, Response, Up
 from .. import __version__, config
 from ..analysis.analyze import Analysis, analyze
 from ..analysis.content import identify
-from ..analysis.layouts import printable, search
+from ..analysis.layouts import preview, printable, search
 from ..core import views
 from ..core.filenames import safe_filename
 from ..core.image import encode_png, load_png, pixel_hash
@@ -397,6 +397,7 @@ def preview_raw(store: Store, image_id: str, options: schemas.RawIn) -> schemas.
         content=schemas.ContentOut.model_validate(content),
         preview_hex=start.hex(" "),
         preview_text=printable(start),
+        readable=preview(start, content) if content.kind == "text" else None,
     )
 
 

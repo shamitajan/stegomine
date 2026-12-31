@@ -73,7 +73,7 @@ function describe(content: Content): { title: string; text: string } {
   return {
     complete: { title: `Complete ${content.name}, ${size}`, text: 'The file is whole and its own checksums match.' },
     signature: { title: `Recognized start: ${content.name}`, text: 'Only the start matches. The rest is not confirmed.' },
-    text: { title: `Readable text, ${size}`, text: 'The start reads like text. This can happen by chance in areas of one color.' },
+    text: { title: `${content.name ?? 'Readable text'}, ${size}`, text: 'The start reads like text. This can happen by chance in areas of one color.' },
     unknown: { title: 'Nothing recognized', text: 'The bytes match no known file type and do not read like text.' },
   }[content.kind]
 }
@@ -282,6 +282,10 @@ function Preview({ id, draft }: { id: string; draft: Draft }) {
   const { title, text } = describe(preview.content)
   const wanted = Math.min(wholeNumber(draft.length) ?? preview.available_bytes, preview.available_bytes)
   const values = preview.preview_hex.split(' ')
+  // Letters outside of ASCII take several bytes, so the columns below show dots for them.
+  const other = preview.content.length && /[^\x00-\x7f]/.test(preview.readable ?? '')
+    ? new TextDecoder().decode(new TextEncoder().encode(preview.readable!).slice(0, preview.content.length))
+    : null
   const rows = Array.from({ length: Math.ceil(values.length / 8) }, (_, row) => row * 8)
 
   const save = async () => {
@@ -301,6 +305,7 @@ function Preview({ id, draft }: { id: string; draft: Draft }) {
       <div className="rounded border border-line-strong/60 bg-ground p-3">
         <p className="font-medium">{title}</p>
         <p className="text-xs text-muted">{text}</p>
+        {other && <p className="mt-1 max-h-24 overflow-auto break-words">{other}</p>}
       </div>
       <div tabIndex={0} role="group" aria-label="First bytes" className="max-h-44 overflow-auto rounded border border-line bg-ground p-2 font-mono text-[11px] whitespace-pre">
         {rows.map((row) => (

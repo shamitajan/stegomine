@@ -584,8 +584,8 @@ def readable_layouts(layouts: tuple[LayoutHit, ...]) -> Finding:
         "like a known file type or with readable text.",
         "Many programs store data without encryption, in order from the first pixel. Such data can "
         "be read directly. Encrypted, compressed without a header, or scattered data is not found.",
-        "Areas of one color can look like text by chance, mostly in small icons. None of 1,412 "
-        "ordinary photographs and wallpapers in a test did, and 1 of 4,408 small PNG files.",
+        "Areas of one color can look like text by chance, mostly in small icons. None of 1,666 "
+        "ordinary images in a test did, and 1 of 1,101 small PNG files.",
     )
 
 

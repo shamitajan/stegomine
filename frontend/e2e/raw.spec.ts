@@ -85,3 +85,19 @@ test('raw data fits a small screen', async ({ page }) => {
   await expect(page.getByRole('region', { name: 'Preview' })).toBeVisible()
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360)
 })
+
+test('JSON and text in another script are named and shown as they are', async ({ page }) => {
+  const json = '{"to":"anna","at":9}'
+  await open(page, hideBits(Buffer.from(`${json}\0`), 3), 'json.png')
+  await page.getByRole('button', { name: 'Search common layouts' }).click()
+  await expect(raw(page).getByText('1 layout with readable data.')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Read plane 3' })).toHaveAttribute('aria-pressed', 'true')
+  const preview = page.getByRole('region', { name: 'Preview' })
+  await expect(preview.getByText(`JSON data, ${json.length} bytes`)).toBeVisible()
+
+  const text = 'Встреча в девять часов'
+  await open(page, hideBits(Buffer.from(`${text}\0`)), 'other.png')
+  await page.getByRole('button', { name: 'Search common layouts' }).click()
+  await expect(preview.getByText(`Readable text, ${Buffer.byteLength(text)} bytes`)).toBeVisible()
+  await expect(preview.getByText(text)).toBeVisible()
+})

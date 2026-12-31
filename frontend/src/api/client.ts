@@ -188,7 +188,10 @@ export interface RawPreview {
   available_bytes: number
   content: Content
   preview_hex: string
+  /** One character for each byte. */
   preview_text: string
+  /** The same start as text in any script. */
+  readable: string | null
 }
 
 /** Measurements of the transparency channel. Shares run from 0 to 1. */

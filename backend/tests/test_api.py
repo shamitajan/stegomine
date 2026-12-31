@@ -598,6 +598,7 @@ def test_raw_data_journey(client):
     assert preview["capacity_bytes"] == preview["available_bytes"] == 80 * 60 * 3 // 8
     assert bytes.fromhex(preview["preview_hex"])[: len(HOSTILE_TEXT)] == HOSTILE_TEXT
     assert len(preview["preview_text"]) == 256
+    assert preview["readable"].startswith(HOSTILE_TEXT.decode()[:20])
     assert preview["content"] == hit["content"]
 
     options["length"] = hit["content"]["length"]

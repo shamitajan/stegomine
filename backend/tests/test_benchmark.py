@@ -414,7 +414,8 @@ def test_a_text_run_repeats_and_compares(text_folder, monkeypatch):
     text = texts.render(header, rows)
     assert "| prose | " in text and "statistical tests" in text
     worse = [{**row, "text": False} for row in rows]
-    lost = sum(row["text"] for row in rows if row["case"])
+    # The rows of the statistical tests are left out, because a result can lack them.
+    lost = sum(row["text"] for row in rows if row["case"] and "levels" not in row)
     assert f"| all | 0 | {lost} |" in texts.compare(rows, worse)
     with pytest.raises(ValueError, match="same cases"):
         texts.compare(rows, rows[1:])

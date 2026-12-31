@@ -219,10 +219,22 @@ bytes in 261 layouts, or 417 when the image has transparency:
 - RGB in plane 0 with a ninth bit after each byte that marks the end, which stepic uses
 
 A layout counts when a known file signature starts at byte 0, 4 or 8, or when it starts with readable
-text. Short signatures need more proof, such as the second header of a Windows program. Text needs at least
-12 printable ASCII characters, 8 of them different, three quarters letters, digits or spaces, and no
-character that makes up more than 30%. It counts only in planes 0 to 2. Text of 8 characters or more also
-counts when its exact size is stored in front of it.
+text. Short signatures need more proof, such as the second header of a Windows program. Text is recognized in
+one of these ways:
+
+- **Pairs of characters:** some characters follow each other often in language, code and data, but rarely in the
+  bits of a picture. Each pair adds or subtracts points from a fixed table of 98 by 98 characters, and counts
+  once. The table was made from texts and pictures that are in no test set. Text needs 20 points, which takes
+  about 10 to 20 characters.
+- **Other scripts:** letters such as é, Ж or 中 are read as UTF-8 and add points when they belong to one script. Such
+  text needs 25 points.
+- **Whole JSON:** an object or list of at least 8 characters that can be parsed, reported as "JSON data"
+- **Base64 and hexadecimal:** at least 12 characters, 8 of them different, and none that makes up more than 30%. Such
+  text looks random, so it counts only in planes 0 and 1 and in the lowest three together.
+- **Size in front:** 8 characters or more, when their exact size is stored before them
+
+Text counts in every layout except all eight planes together, which are the plain color values. Encrypted and
+compressed data have no such pairs and are not recognized.
 
 The result has three strengths, and the wording keeps them apart:
 
@@ -230,22 +242,26 @@ The result has three strengths, and the wording keeps them apart:
 - **Recognized start:** only the first bytes match a known type
 - **Readable text:** the start reads like text, which can happen by chance
 
-**False hits.** The rules were chosen with 2,011 benchmark images and 4,421 small PNG files. They were then
-fixed and measured once on other files:
+**Results during development.** Texts from real files were hidden in pictures of the set `validation-3`, from the first
+pixel and with random data behind them. Neither the texts nor the pictures were used to make the table. The rules were
+adjusted once after a look at these results, so the final figures come from another set.
 
-| Files without hidden data | Tested | With a false hit |
+| Text, 40 characters | 1.4.0 | 1.5.0 |
 | --- | --- | --- |
-| Photographs and wallpapers, test set of the benchmark | 1,412 | 0 |
-| Icons and pictures of a Linux system | 4,408 | 1 (0.02%) |
+| Prose and short messages | 100% | 100% |
+| Python, JavaScript, C, Go | 82%, 70%, 80%, 60% | 100%, 99%, 96%, 100% |
+| JSON from files, JSON messages | 12%, 4% | 100%, 100% |
+| HTML, XML, YAML, CSV | 77%, 47%, 89%, 36% | 100%, 94%, 100%, 98% |
+| Text in other scripts | 6% | 98% |
+| Base64, hexadecimal | 100%, 100% | 100%, 100% |
+| Compressed or random bytes | 0% | 0% |
 
-The limit for keeping this finding was 0.5%. With no hit in 1,412 images, the true rate for such pictures is
-below 0.3% with 95% confidence. Repeat it with `python -m tools.benchmark layouts FOLDER --set test`.
+Without hidden data, 1 of 2,767 pictures had a false find, a small icon. With 1.4.0 it was none.
 
-**What is missed.** On text cut from real files, the text rule accepts 98% of English prose with 40
-characters, 94% with 20 and 71% with 12. It accepts 68% of Python code and 46% of JSON with 40 characters,
-because they hold many symbols. Text in other scripts, encrypted data, compressed data without a signature,
-scattered data and data that starts further into the image are not found. Any layout can still be read by
-hand in Extract.
+**What is missed.** Texts of 12 characters are found less often, above all code, tables and markup. Long runs of letters
+without words, such as DNA and protein sequences, are now missed more often than by 1.4.0. Encrypted data, compressed
+data without a signature, scattered data and data that starts further into the image are not found. Any layout can still
+be read by hand in Extract.
 
 ## File contents
 

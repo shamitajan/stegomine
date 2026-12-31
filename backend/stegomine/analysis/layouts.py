@@ -9,7 +9,14 @@ from itertools import product
 from .. import config
 from ..core.image import LoadedImage
 from ..stego.raw import Layout, RawReader
-from .content import LINE_BREAKS, Content, identify, looks_written, recognize_strictly, text_length
+from .content import (
+    Content,
+    identify,
+    readable_start,
+    recognize_strictly,
+    sized_text,
+    text_length,
+)
 
 SAMPLE_BYTES = 512
 PREVIEW_BYTES = 64
@@ -25,12 +32,15 @@ PLANES = (
     (3, 2, 1, 0),
     (7, 6, 5, 4, 3, 2, 1, 0),
 )
-# In higher planes the picture itself often reads like text, so there only signatures count.
-TEXT_PLANES = ((0,), (1,), (1, 0), (0, 1), (2, 1, 0))
+# All planes together are the plain color values. There, dark or even areas of a picture often read
+# like text, so only signatures count.
+TEXT_PLANES = PLANES[:-1]
+# Base64 and hexadecimal text looks random, and in higher planes pictures often look the same.
+ENCODED_PLANES = ((0,), (1,), (1, 0), (0, 1), (2, 1, 0))
 # Some programs store the size in front of the data.
 OFFSETS = (0, 4, 8)
 PREFIX_BYTES = 4
-PREFIXED_TEXT_MINIMUM, PREFIXED_TEXT_VARIETY = 8, 5
+PREFIXED_TEXT_MINIMUM = 8
 
 
 @dataclass(frozen=True)
@@ -70,7 +80,7 @@ def describe_content(content: Content) -> str:
     return {
         "complete": f"complete {content.name}{size}, its checksums match",
         "signature": f"recognized start, {content.name}",
-        "text": f"readable text{size}",
+        "text": f"{'JSON data' if content.name == 'JSON data' else 'readable text'}{size}",
         "unknown": "nothing recognized",
     }[content.kind]
 
@@ -79,18 +89,24 @@ def printable(data: bytes) -> str:
     return "".join(chr(byte) if 32 <= byte < 127 else "." for byte in data)
 
 
-def _prefixed_text(start: bytes, capacity: int) -> int:
+def preview(data: bytes, content: Content) -> str:
+    """The start as text. Text in other scripts is shown as such."""
+    if content.kind != "text":
+        return printable(data)
+    text = readable_start(data)
+    shown = "".join(char if char.isprintable() else "." for char in text)
+    # A character can be cut off at the end of the sample.
+    rest = len(data) - len(text.encode())
+    return shown + (printable(data[-rest:]) if rest else "")
+
+
+def _prefixed_text(start: bytes, capacity: int, encoded: bool) -> int:
     """The size that the first four bytes announce, when exactly that much text follows."""
     rest = start[PREFIX_BYTES:]
     for order in ("big", "little"):
         size = int.from_bytes(start[:PREFIX_BYTES], order)
         if PREFIXED_TEXT_MINIMUM <= size <= capacity - PREFIX_BYTES:
-            text = rest[:size]
-            if (
-                all(32 <= byte < 127 or byte in LINE_BREAKS for byte in text)
-                and len(set(text)) >= PREFIXED_TEXT_VARIETY
-                and looks_written(text)
-            ):
+            if sized_text(rest[:size], encoded, size > len(rest)):
                 return size
     return 0
 
@@ -101,9 +117,10 @@ def _look(start: bytes, layout: Layout, capacity: int) -> tuple[int, int] | None
         if recognize_strictly(start[offset:]):
             return offset, 0
     if layout.planes in TEXT_PLANES:
-        if text_length(start):
+        encoded = layout.planes in ENCODED_PLANES
+        if text_length(start, encoded):
             return 0, 0
-        size = _prefixed_text(start, capacity)
+        size = _prefixed_text(start, capacity, encoded)
         if size:
             return PREFIX_BYTES, size
     return None
@@ -128,7 +145,9 @@ def search(image: LoadedImage) -> tuple[LayoutHit, ...]:
             content = Content("text", "Readable text", size)
         else:
             content = identify(reader.read(offset, config.MAX_RAW_BYTES))
-        hits.append(LayoutHit(layout, offset, content, printable(start[offset:][:PREVIEW_BYTES])))
+        hits.append(
+            LayoutHit(layout, offset, content, preview(start[offset:][:PREVIEW_BYTES], content))
+        )
         if len(hits) == MAX_HITS:
             break
     return tuple(hits)

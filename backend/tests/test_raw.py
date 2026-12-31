@@ -241,10 +241,11 @@ def test_signatures(data, name):
         (TEXT + b"\0\xff", len(TEXT)),
         (b"54:" + TEXT + b"\x88", len(TEXT) + 3),
         (b"line one\r\nline two\n\xff", 19),
-        (b"short text\0", None),
+        (b"short text\0", 10),
+        (b"xq7f\0", None),
+        (b"xqzj kvwq\0", None),
         (b"U" * 400, None),
         (b"PUUUPUUUPUUUP]UWP]UTPYUVPaUVPUUU", None),
-        (b"-- ** ## .. ;; ,, == ++ //", None),
         (DATA, None),
         (b"", None),
     ],
@@ -252,6 +253,85 @@ def test_signatures(data, name):
 def test_text(data, length):
     found = identify(data)
     assert (found.kind, found.length) == ("text" if length else "unknown", length)
+
+
+SAMPLES = {
+    "JSON": b'{"user":"alice","id":42,"ok":true}',
+    "cut JSON": b'{"user": {"name": "alice", "roles": ["admin", "edi',
+    "Python": b"def main(path):\n    return open(path)",
+    "C": b"for (int i = 0; i < size; i++) {",
+    "CSV": b"name,age,city\nanna,31,Oslo\nben,28,Rome\n",
+    "Russian": "Встреча в девять часов".encode(),
+    "Chinese": "明天早上九点在北门见面".encode(),
+    "Arabic": "اللقاء عند البوابة الشمالية".encode(),
+    "French": "Rendez-vous à neuf heures près du café".encode(),
+}
+
+
+@pytest.mark.parametrize("name", SAMPLES)
+@pytest.mark.parametrize("plane", [0, 3, 6])
+def test_search_finds_short_texts_of_many_kinds_in_every_plane(name, plane):
+    text = SAMPLES[name]
+    (hit, *_) = search(opened(store(noise(67, 101, 4), text + b"\0", Layout(planes=(plane,)))))
+    assert (hit.layout.planes, hit.offset, hit.content.kind) == ((plane,), 0, "text")
+    assert hit.content.length == len(text)
+    assert hit.content.name == ("JSON data" if name == "JSON" else "Readable text")
+    shown = "".join(char if char.isprintable() else "." for char in text.decode())
+    assert hit.preview.startswith(shown[:15])
+
+
+@pytest.mark.parametrize("planes", [(0,), (4,)])
+def test_encoded_text_counts_only_in_low_planes(planes):
+    for text in (b"TWVldCBhdCB0aGUgbm9ydGggZ2F0ZQ==", b"9f3c07e1d8a25b46c0ff1b7e"):
+        data = store(noise(67, 101, 4), text + b"\0", Layout(planes=planes))
+        assert len(search(opened(data))) == (1 if planes == (0,) else 0)
+
+
+@pytest.mark.parametrize(
+    ("data", "name", "length"),
+    [
+        (b'{"id":7}\0\xff', "JSON data", 8),
+        (b'[1, 2, "three"] and more words', "JSON data", 15),
+        (b"[[[[[[[[[[[[", None, None),
+        (b"[" * 100_000, None, None),
+        (b"{}          ", None, None),
+        (b'{"a":' + b"9" * 9000 + b"}", None, None),
+        (b"[0,0,0,0,0,0]", None, None),
+    ],
+)
+def test_whole_json_is_named(data, name, length):
+    found = identify(data)
+    assert found.kind == ("text" if name else "unknown")
+    assert (found.name, found.length) == (name, length)
+
+
+def test_mixed_scripts_and_control_characters_are_not_text():
+    for data in ("Ж中あبअ가", "\u202eabc", "\u0085\u0086", "Ж" * 40):
+        assert identify(data.encode()).kind == "unknown"
+    # An override of the writing direction could show another text than the bytes hold.
+    assert content.readable_start("abc\u202edef".encode()) == "abc"
+    assert content.readable_start(b"ab\xed\xa0\x80") == "ab"
+
+
+def test_a_text_that_is_longer_than_the_sample():
+    text = ("Встреча у северных ворот в девять часов. " * 20).encode()
+    for prefix in (b"", len(text).to_bytes(4, "big")):
+        (hit, *_) = search(opened(store(noise(80, 90, 4), prefix + text + b"\0", Layout())))
+        assert (hit.offset, hit.content.length) == (len(prefix), len(text))
+
+
+def test_the_score_table_is_complete():
+    table, places = content._pairs()
+    assert table.shape == (98, 98)
+    assert table[places[ord("t")], places[ord("h")]] > 3 > 0 > table[places[ord("q")], places[122]]
+    assert content.text_score("the") == 0
+    assert content.text_score("ababababababab") < content.SCORE_SUPPORT
+
+
+@pytest.mark.parametrize("text", [b"TWVldCBhdCBub29uLg==", b"9f3c07e1d8a25b46c0ff"])
+def test_readable_bytes_behind_encoded_text_do_not_hide_it(text):
+    assert identify(text + b"~}\0\xff").kind == "text"
+    assert content.text_length(text + b"~}\0\xff", encoded=False) == 0
 
 
 # The search

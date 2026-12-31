@@ -531,7 +531,7 @@ class LayoutOut(Out):
 class ContentOut(Out):
     kind: Kind = Field(
         description="complete: a whole file whose checksums match. signature: only the start "
-        "matches. text: the start is readable."
+        "matches. text: the start is readable, and is named JSON data when it is whole JSON."
     )
     name: str | None
     length: int | None = Field(description="Size of a complete file or of the text.")
@@ -556,6 +556,7 @@ class RawPreviewOut(BaseModel):
     content: ContentOut
     preview_hex: str
     preview_text: str = Field(description="Printable ASCII. Other bytes are dots.")
+    readable: str | None = Field(description="The same start as text in any script, or null.")
 
 
 class ExtractIn(BaseModel):

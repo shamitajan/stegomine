@@ -468,6 +468,8 @@ def render(header: dict[str, Any], rows: list[dict[str, Any]]) -> str:
 
 def compare(old: list[dict[str, Any]], new: list[dict[str, Any]]) -> str:
     """What the second version finds or loses against the first, on the same cases."""
+    # Rows of the statistical tests can be missing in one of the two.
+    old, new = ([row for row in rows if "levels" not in row] for rows in (old, new))
     names = [
         [(row["image"], row["group"], str(row["case"])) for row in rows] for rows in (old, new)
     ]

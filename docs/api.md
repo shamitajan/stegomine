@@ -100,7 +100,8 @@ and `complete`, which is false when reading stopped at a limit.
 | `seed` | 16 hexadecimal digits to read in the scattered order of STEGOMINE, behind its header |
 
 `content.kind` is `complete` for a whole ZIP, PNG or gzip file whose own checksums match, `signature`
-when only the start matches a known type, `text` when the start is readable, and `unknown`. `analyze`
+when only the start matches a known type, `text` when the start is readable, and `unknown`. Text that is whole
+JSON is named "JSON data". `analyze`
 returns the results of the search as `layouts`.
 
 ## Messages
