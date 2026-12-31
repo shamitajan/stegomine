@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.5.0 (unreleased)
+## 1.5.0 (2026-12-31)
 
 ### Analyze and Extract
 - **Short text, code and data:** the search for readable data now judges which characters follow each other. It finds

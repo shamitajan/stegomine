@@ -109,7 +109,7 @@ If something goes wrong, see [Troubleshooting](docs/troubleshooting.md).
 | Platform | Status |
 | --- | --- |
 | Linux | Tested on Ubuntu 24.04 with Python 3.13, Node.js 22 and Chromium |
-| Windows | Setup, start and use confirmed on one Windows computer with Python 3.14 and Node.js 26. Version 1.4.0 was also tested by hand on Windows. All tests run on Windows Server 2025 with Python 3.13, Node.js 22 and Chromium |
+| Windows | Setup, start and use confirmed on one Windows computer with Python 3.14 and Node.js 26. Versions 1.4.0 and 1.5.0 were also tested by hand on Windows. All tests run on Windows Server 2025 with Python 3.13, Node.js 22 and Chromium |
 | macOS | Not tested |
 | Firefox and Safari | Not tested |
 
