@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.5.0 (unreleased)
+
+### Benchmark
+- **7,166 new files in two new sets:** `validation-3` for development and `test-3` for one final result, with
+  photographs, artwork, clip art, screenshots and 4,161 small PNG files. None of them looks like a picture of
+  an older set
+- **Real texts:** `python -m tools.benchmark texts` hides prose, messages, source code, JSON, tables, text in other
+  scripts, encoded text and random bytes, in 12 to 5,000 characters and 13 patterns. Texts from one project
+  stay in one set
+- Results name the commit that was measured, and `--engine` measures another version with the same cases
+- The download works again. The archive of Ubuntu had started to refuse Python's default name
+
 ## 1.4.0 (2026-12-31)
 
 ### Analyze

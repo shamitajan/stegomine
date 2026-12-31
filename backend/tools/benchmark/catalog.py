@@ -1,7 +1,8 @@
-"""The benchmark images: where they come from, and which set each one belongs to.
+"""The benchmark images and texts: where they come from, and which set each one belongs to.
 
-`images.json` lists every file with its SHA-256. Only listed files are read from an archive, only
-into memory, and they are saved under their SHA-256, so no path in an archive is ever used.
+`images.json` and `texts.json` list every file with its SHA-256. Only listed files are read from an
+archive, only into memory, and they are saved under their SHA-256, so no path in an archive is ever
+used.
 
 A source whose address ends with "/" is a folder of single files. Each of its images is a download
 of its own.
@@ -10,23 +11,31 @@ of its own.
 from __future__ import annotations
 
 import hashlib
+import http.client
 import io
 import json
 import shutil
 import subprocess
 import tarfile
+import time
+import urllib.error
 import urllib.parse
 import urllib.request
-from collections.abc import Iterator
+import zipfile
+from collections.abc import Callable, Collection, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from functools import partial
 from pathlib import Path
+from typing import IO, Literal
 
 LIST = Path(__file__).with_name("images.json")
-SETS = ("tuning", "validation", "test", "validation-2", "test-2")
-"""The first three sets served up to version 1.3.0. Since then `validation-2` serves for development
-and `test-2` for the final result. All versions of one picture stay in one set."""
+TEXTS = Path(__file__).with_name("texts.json")
+SETS = ("tuning", "validation", "test", "validation-2", "test-2", "validation-3", "test-3")
+"""The first three sets served up to version 1.3.0, the next two for 1.4.0 and the last two for
+1.5.0. A set named `test` gives one final result. After that it only serves for development. All
+versions of one picture stay in one set, and so do all texts from one project."""
+TEXT_SETS = ("tuning", "validation-3", "test-3")
 GROUPS = {
     "small": "small photographs from JPEG files",
     "large": "large photographs from JPEG files",
@@ -34,10 +43,13 @@ GROUPS = {
     "artwork": "wallpapers that are drawn or rendered",
     "clip art": "flat drawings with few colors",
     "screenshots": "screenshots and figures of a manual",
+    "icons": "small PNG files: icons, symbols and parts of games",
 }
 MAX_FILE_BYTES = 100_000_000
 # Ubuntu removes replaced packages from its archive. Launchpad keeps them.
 LAUNCHPAD = "https://launchpad.net/ubuntu/+archive/primary/+files/"
+# The archive of Ubuntu refuses the name that Python's downloader gives itself.
+HEADERS = {"User-Agent": "benchmark-download/1.0"}
 
 
 @dataclass(frozen=True)
@@ -55,26 +67,47 @@ class Source:
 class Item:
     set: str
     group: str
-    """One of `GROUPS`."""
+    """One of `GROUPS`, or the kind of a text."""
     source: int
     member: str
     sha256: str
 
 
-def catalog() -> tuple[list[Source], list[Item]]:
-    data = json.loads(LIST.read_text("utf-8"))
+def catalog(kind: Literal["images", "texts"] = "images") -> tuple[list[Source], list[Item]]:
+    data = json.loads((LIST if kind == "images" else TEXTS).read_text("utf-8"))
     sources = [
         Source(item["url"], item.get("sha256"), item.get("bytes")) for item in data["sources"]
     ]
-    return sources, [Item(*row) for row in data["images"]]
+    return sources, [Item(*row) for row in data[kind]]
+
+
+def _open(url: str) -> IO[bytes]:
+    if not url.startswith("https://"):
+        raise ValueError("only HTTPS addresses are allowed")
+    return urllib.request.urlopen(  # noqa: S310
+        urllib.request.Request(url, headers=HEADERS),  # noqa: S310
+        timeout=60,
+    )
+
+
+def _patiently(action: Callable[[], None]) -> None:
+    """A lost connection is common among thousands of downloads. A refusal is not tried again."""
+    for wait in (1, 5, None):
+        try:
+            return action()
+        except urllib.error.HTTPError as error:
+            if error.code < 500 or wait is None:
+                raise
+        except (OSError, http.client.HTTPException):
+            if wait is None:
+                raise
+        time.sleep(wait)
 
 
 def _download(url: str, source: Source, target: Path) -> None:
-    if not url.startswith("https://"):
-        raise ValueError("only HTTPS addresses are allowed")
     part = target.with_suffix(".part")
     digest, size = hashlib.sha256(), 0
-    with urllib.request.urlopen(url, timeout=60) as reply, part.open("wb") as file:  # noqa: S310
+    with _open(url) as reply, part.open("wb") as file:
         while block := reply.read(1 << 20):
             size += len(block)
             if size > source.size:
@@ -89,9 +122,7 @@ def _download(url: str, source: Source, target: Path) -> None:
 
 def _download_single(source: Source, item: Item, images: Path) -> None:
     url = source.url + urllib.parse.quote(item.member)
-    if not url.startswith("https://"):
-        raise ValueError("only HTTPS addresses are allowed")
-    with urllib.request.urlopen(url, timeout=60) as reply:  # noqa: S310
+    with _open(url) as reply:
         content = reply.read(MAX_FILE_BYTES + 1)
     _save(item.member, content, item.sha256, images)
 
@@ -132,6 +163,12 @@ def _package_data(path: Path) -> io.BytesIO:
 
 
 def _members(path: Path) -> Iterator[tuple[str, bytes]]:
+    if path.suffix == ".zip":
+        with zipfile.ZipFile(path) as archive:
+            for member in archive.infolist():
+                if not member.is_dir() and member.file_size <= MAX_FILE_BYTES:
+                    yield member.filename, archive.read(member)
+        return
     if path.suffix == ".deb":
         archive = tarfile.open(fileobj=_package_data(path), mode="r:*")
     else:
@@ -142,22 +179,29 @@ def _members(path: Path) -> Iterator[tuple[str, bytes]]:
                 yield member.name.removeprefix("./"), archive.extractfile(member).read()
 
 
-def fetch(folder: Path) -> None:
-    """Download what is missing. Safe to run again after an interruption."""
-    sources, items = catalog()
-    images, archives = folder / "images", folder / "archives"
-    images.mkdir(parents=True, exist_ok=True)
+def fetch(folder: Path, sets: Collection[str] = SETS) -> None:
+    """Download what is missing of these sets. Safe to run again after an interruption."""
+    for kind in ("images", "texts"):
+        _fetch(folder, kind, sets)
+
+
+def _fetch(folder: Path, kind: Literal["images", "texts"], sets: Collection[str]) -> None:
+    sources, items = catalog(kind)
+    items = [item for item in items if item.set in sets]
+    files, archives = folder / kind, folder / "archives"
+    files.mkdir(parents=True, exist_ok=True)
     archives.mkdir(exist_ok=True)
     for index, source in enumerate(sources):
         missing = [
-            item for item in items if item.source == index and not (images / item.sha256).exists()
+            item for item in items if item.source == index and not (files / item.sha256).exists()
         ]
         if not missing:
             continue
         if source.single_files:
             print(f"{index + 1} of {len(sources)}: {len(missing):,} files", flush=True)
             with ThreadPoolExecutor(8) as pool:
-                list(pool.map(partial(_download_single, source, images=images), missing))
+                downloads = [partial(_download_single, source, item, files) for item in missing]
+                list(pool.map(_patiently, downloads))
             continue
         wanted = {item.member: item.sha256 for item in missing}
         name = source.url.rsplit("/", 1)[1]
@@ -165,22 +209,24 @@ def fetch(folder: Path) -> None:
         path = archives / name
         if not path.exists():
             try:
-                _download(source.url, source, path)
+                _patiently(partial(_download, source.url, source, path))
             except OSError:
-                _download(LAUNCHPAD + name, source, path)
+                if not name.endswith(".deb"):
+                    raise
+                _patiently(partial(_download, LAUNCHPAD + name, source, path))
         for member, content in _members(path):
             expected = wanted.pop(member, None)
             if expected is None:
                 continue
-            _save(member, content, expected, images)
+            _save(member, content, expected, files)
         if wanted:
-            raise ValueError(f"{len(wanted)} listed images are missing from {name}")
+            raise ValueError(f"{len(wanted)} listed {kind} are missing from {name}")
         path.unlink()
-    print(f"{len(items):,} images are ready")
+    print(f"{len(items):,} {kind} are ready")
 
 
-def read(folder: Path, item: Item) -> bytes:
-    content = (folder / "images" / item.sha256).read_bytes()
+def read(folder: Path, item: Item, kind: Literal["images", "texts"] = "images") -> bytes:
+    content = (folder / kind / item.sha256).read_bytes()
     if hashlib.sha256(content).hexdigest() != item.sha256:
         raise ValueError(f"{item.sha256} was changed after the download")
     return content

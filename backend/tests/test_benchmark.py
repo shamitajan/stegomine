@@ -5,6 +5,7 @@ import io
 import json
 import re
 import tarfile
+import zipfile
 
 import numpy as np
 import pytest
@@ -22,8 +23,11 @@ def test_the_image_list_is_complete_and_keeps_its_sets_apart():
     assert {item.set for item in items} == set(catalog.SETS)
     assert {item.group for item in items} == set(catalog.GROUPS)
     assert {view.group for view in run.VIEWS} == set(catalog.GROUPS)
-    for name in ("validation-2", "test-2"):
-        assert {item.group for item in items if item.set == name} == set(catalog.GROUPS)
+    for name in ("validation-2", "test-2", "validation-3", "test-3"):
+        groups = set(catalog.GROUPS) - ({"icons"} if name.endswith("-2") else set())
+        assert {item.group for item in items if item.set == name} == groups
+    assert sum(item.set == "test-3" and item.group != "icons" for item in items) >= 2_000
+    assert sum(item.set == "test-3" and item.group == "icons" for item in items) >= 3_000
     for source in sources:
         assert source.url.startswith("https://")
         if not source.single_files:
@@ -133,6 +137,14 @@ def test_mixed_signals_are_not_counted_as_found():
     assert not metrics.alarm({"levels": {"a": "mixed", "b": "anomaly"}}, "a")
 
 
+@pytest.fixture(autouse=True)
+def no_network(monkeypatch):
+    def refuse(*arguments, **options):
+        raise AssertionError("a test must not use the network")
+
+    monkeypatch.setattr(catalog.urllib.request, "urlopen", refuse)
+
+
 def small_catalog(tmp_path, monkeypatch, content):
     """Two images in a tar file, served from the archive folder without a network."""
     packed = io.BytesIO()
@@ -152,7 +164,14 @@ def small_catalog(tmp_path, monkeypatch, content):
     path = tmp_path / "images.json"
     path.write_text(json.dumps({"sources": [source], "images": images}))
     monkeypatch.setattr(catalog, "LIST", path)
+    monkeypatch.setattr(catalog, "TEXTS", no_texts(tmp_path))
     return hashes
+
+
+def no_texts(tmp_path):
+    path = tmp_path / "no-texts.json"
+    path.write_text(json.dumps({"sources": [], "texts": []}))
+    return path
 
 
 def test_fetching_checks_files_and_never_uses_their_paths(tmp_path, monkeypatch):
@@ -181,7 +200,8 @@ def test_single_files_are_fetched_from_their_own_address(tmp_path, monkeypatch):
     content = {"a b.png": b"one", "folder/c.png": b"two"}
     asked = []
 
-    def reply(url, timeout):
+    def reply(request, timeout):
+        url = request.full_url
         asked.append(url)
         return io.BytesIO(
             content[url.removeprefix("https://example.invalid/x/").replace("%20", " ")]
@@ -195,6 +215,7 @@ def test_single_files_are_fetched_from_their_own_address(tmp_path, monkeypatch):
     source = {"url": "https://example.invalid/x/"}
     path.write_text(json.dumps({"sources": [source], "images": images}))
     monkeypatch.setattr(catalog, "LIST", path)
+    monkeypatch.setattr(catalog, "TEXTS", no_texts(tmp_path))
     monkeypatch.setattr(catalog.urllib.request, "urlopen", reply)
     catalog.fetch(tmp_path)
     assert sorted(asked)[0] == "https://example.invalid/x/a%20b.png"
@@ -269,3 +290,177 @@ def test_layout_search_reads_the_same_pixels_as_the_application(tmp_path):
     (tmp_path / "a.png").write_bytes(png_bytes(pixels))
     assert search(as_loaded(tmp_path / "a.png")) == search(load_png(png_bytes(pixels)))
     assert len(search(load_png(png_bytes(pixels)))) == 1
+
+
+def test_the_text_list_keeps_projects_apart():
+    from tools.benchmark import texts
+
+    sources, items = catalog.catalog("texts")
+    assert {item.set for item in items} == set(catalog.TEXT_SETS)
+    assert len({item.sha256 for item in items}) == len(items)
+    generated = {"JSON files", "JSON messages", "compressed bytes", "random bytes"}
+    generated |= {"Base64", "hexadecimal"}
+    for name in catalog.TEXT_SETS:
+        kinds = {item.group for item in items if item.set == name}
+        assert kinds == {*(set(texts.KINDS) - generated), "JSON"}
+    for source in sources:
+        assert source.url.startswith("https://")
+        assert re.fullmatch(r"[0-9a-f]{64}", source.sha256)
+    # Two collections hold separate files in several sets. Every other project is in one set.
+    used = {}
+    for item in items:
+        used.setdefault(item.source, set()).add(item.set)
+    shared = {sources[index].url.rsplit("/", 1)[1] for index, sets in used.items() if len(sets) > 1}
+    assert shared == {"webtext.zip", "udhr2.zip"}
+
+
+@pytest.fixture
+def text_folder(tmp_path, monkeypatch):
+    """Eight texts of a few kinds and two pictures, without a network."""
+    document = {"user": {"name": "ada", "id": 7}, "items": [{"key": "a1", "port": 8080}] * 3}
+    document |= {f"field{number}": number * 1001 for number in range(300)}
+    content = {
+        "prose": "Meet me at the north gate at nine.\nBring the letter with you, please.\n" * 60,
+        "JSON": json.dumps(document, indent=1),
+        "UTF-8": "Встреча у северных ворот в девять часов.\n" * 60,
+    }
+    rows, images = [], []
+    for folder in ("texts", "images"):
+        (tmp_path / folder).mkdir()
+    for kind, text in content.items():
+        name = hashlib.sha256(text.encode()).hexdigest()
+        (tmp_path / "texts" / name).write_bytes(text.encode())
+        rows.append(["tuning", kind, 0, kind, name])
+    for number, group in enumerate(("small", "icons")):
+        data = png_bytes(photo(200, 150, number))
+        name = hashlib.sha256(data).hexdigest()
+        (tmp_path / "images" / name).write_bytes(data)
+        images.append(["tuning", group, 0, group, name])
+    sources = [{"url": "https://example.invalid/a.zip", "sha256": "0" * 64, "bytes": 1}]
+    for name, kind, items in (("LIST", "images", images), ("TEXTS", "texts", rows)):
+        path = tmp_path / f"{kind}.json"
+        path.write_text(json.dumps({"sources": sources, kind: items}))
+        monkeypatch.setattr(catalog, name, path)
+    return tmp_path
+
+
+def test_text_samples(text_folder):
+    from tools.benchmark import texts
+
+    def sample(kind, length, number=3):
+        return texts.excerpt(text_folder, "tuning", kind, length, number)
+
+    for length in (12, 40, 200):
+        assert len(sample("prose", length)) == length
+        assert sample("prose", length) == sample("prose", 1000)[:length]
+        assert len(sample("UTF-8", length).decode()) == length
+        assert len(sample("random bytes", length)) == len(sample("hexadecimal", length)) == length
+    for number in range(20):
+        message = sample("JSON messages", 40, number)
+        assert 28 <= len(message) <= 40
+        assert json.loads(message)
+    assert sample("prose", 40, 1) == sample("prose", 40, 1)
+    assert len({sample("random bytes", 40, number) for number in range(9)}) == 9
+
+
+def test_written_texts_are_read_back_in_every_pattern():
+    from stegomine.stego.raw import Layout, RawReader
+    from tools.benchmark import texts
+
+    data = b"Meet at the north gate at nine."
+    for name, pattern in texts.PATTERNS.items():
+        rgb = photo(96, 64)
+        before = rgb.copy()
+        texts.embed(rgb, data, pattern, np.random.default_rng(4))
+        changed = (before ^ rgb).any(axis=2).sum()
+        assert 0 < changed <= len(data) * 8 + 32, name
+        read = RawReader(texts.as_image(rgb), pattern.layout)
+        if pattern.front == "random":
+            bits = np.unpackbits(np.frombuffer(read.read(0, read.capacity), np.uint8))
+            assert any(data in np.packbits(bits[shift:]).tobytes() for shift in range(8))
+        elif pattern.front != "scattered":
+            offset = 4 if pattern.front == "size" else 0
+            assert read.read(offset, len(data)) == data, name
+    assert texts.PATTERNS[texts.STANDARD].layout == Layout()
+
+
+def test_a_text_run_repeats_and_compares(text_folder, monkeypatch):
+    from tools.benchmark import texts
+
+    cases = [
+        texts.TextCase(kind, 40, pattern)
+        for kind in ("prose", "UTF-8", "random bytes")
+        for pattern in (texts.STANDARD, "size in 4 bytes")
+    ]
+    monkeypatch.setattr(texts, "CASES", cases)
+    monkeypatch.setattr(texts, "ANALYSIS_CASES", [texts.TextCase("prose", 200)])
+    results = []
+    for name in ("first", "second"):
+        texts.run(text_folder, "tuning", 4, 2, text_folder / name, 1)
+        header, rows = run.read(text_folder / name)
+        assert header["commit"] is None or re.fullmatch(r"[0-9a-f]{40}", header["commit"])
+        for row in rows:
+            row.pop("seconds", None)
+        results.append(rows)
+    assert results[0] == results[1]
+    rows = results[0]
+    # The photograph also appears resized and recolored. The small file is only searched unchanged.
+    assert sum(row["case"] is None for row in rows) == 4
+    assert sum(row["case"] is not None for row in rows) == 6 * 4 + 2
+    assert all(row["text"] for row in rows if row["case"] and row["case"][0] == "prose")
+    assert not any(row["text"] for row in rows if row["case"] and row["case"][0] == "random bytes")
+    for row in rows:
+        row["seconds"] = 0.01
+    text = texts.render(header, rows)
+    assert "| prose | " in text and "statistical tests" in text
+    worse = [{**row, "text": False} for row in rows]
+    lost = sum(row["text"] for row in rows if row["case"])
+    assert f"| all | 0 | {lost} |" in texts.compare(rows, worse)
+    with pytest.raises(ValueError, match="same cases"):
+        texts.compare(rows, rows[1:])
+
+
+def test_only_the_chosen_sets_are_fetched_and_zip_files_are_read(tmp_path, monkeypatch):
+    small_catalog(tmp_path, monkeypatch, [b"one", b"two"])
+    packed = io.BytesIO()
+    with zipfile.ZipFile(packed, "w") as archive:
+        archive.writestr("../a.txt", "first text")
+        archive.writestr("b.txt", "second text")
+    (tmp_path / "archives" / "set.zip").write_bytes(packed.getvalue())
+    names = [hashlib.sha256(text).hexdigest() for text in (b"first text", b"second text")]
+    source = {"url": "https://example.invalid/set.zip", "sha256": "0" * 64, "bytes": 1}
+    rows = [["tuning", "prose", 0, "../a.txt", names[0]], ["test-3", "prose", 0, "b.txt", names[1]]]
+    catalog.TEXTS.write_text(json.dumps({"sources": [source], "texts": rows}))
+    catalog.fetch(tmp_path, ["tuning"])
+    assert [path.name for path in (tmp_path / "texts").iterdir()] == names[:1]
+    assert catalog.read(tmp_path, catalog.catalog("texts")[1][0], "texts") == b"first text"
+
+
+def test_downloads_name_themselves_and_need_https(monkeypatch):
+    # The archive of Ubuntu answers 403 to the name that Python's downloader uses.
+    asked = []
+    monkeypatch.setattr(
+        catalog.urllib.request, "urlopen", lambda request, timeout: asked.append(request)
+    )
+    catalog._open("https://example.invalid/a.deb")
+    assert asked[0].get_header("User-agent") == "benchmark-download/1.0"
+    with pytest.raises(ValueError, match="HTTPS"):
+        catalog._open("http://example.invalid/a.deb")
+
+
+def test_lost_connections_are_tried_again_and_refusals_are_not(monkeypatch):
+    waits = []
+    monkeypatch.setattr(catalog.time, "sleep", waits.append)
+    answers = [ConnectionResetError(), None]
+
+    def action():
+        answer = answers.pop(0)
+        if answer:
+            raise answer
+
+    catalog._patiently(action)
+    assert waits == [1] and not answers
+    answers += [catalog.urllib.error.HTTPError("", 403, "", {}, None), None]
+    with pytest.raises(catalog.urllib.error.HTTPError):
+        catalog._patiently(action)
+    assert waits == [1]

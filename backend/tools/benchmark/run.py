@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import gzip
 import json
+import subprocess
 import time
 from concurrent.futures import ProcessPoolExecutor
 from dataclasses import asdict, dataclass
@@ -12,7 +13,7 @@ from typing import Any
 
 import numpy as np
 
-from stegomine import __version__
+import stegomine
 from stegomine.analysis.colors import check_colors
 from stegomine.analysis.findings import statistical_findings
 from stegomine.analysis.statistics import measure
@@ -34,7 +35,7 @@ class View:
     per_case: bool = True
     change: str | None = None
     since: int = 1
-    """Views of generation 2 are used for the sets of generation 2 only."""
+    """The first generation of image sets that uses this view, see `catalog.SETS`."""
 
 
 VIEWS = (
@@ -49,7 +50,31 @@ VIEWS = (
     View("recolored photographs", "small", HALF_MEGAPIXEL, change="recolored", since=2),
     View("clip art", "clip art", HALF_MEGAPIXEL, since=2),
     View("screenshots", "screenshots", HALF_MEGAPIXEL, since=2),
+    View("small PNG files", "icons", HALF_MEGAPIXEL, per_case=False, since=3),
 )
+
+
+def origin() -> dict[str, Any]:
+    """Which code is measured. `changed` means that files differ from the commit."""
+    folder = Path(stegomine.__file__).parent
+    answers = []
+    for command in (["rev-parse", "HEAD"], ["status", "--porcelain", "--", "."]):
+        try:
+            done = subprocess.run(  # noqa: S603
+                ["git", *command],  # noqa: S607
+                cwd=folder,
+                capture_output=True,
+                text=True,
+                check=True,
+            )
+            answers.append(done.stdout.strip())
+        except (OSError, subprocess.CalledProcessError):
+            return {"version": stegomine.__version__, "commit": None, "changed": None}
+    return {
+        "version": stegomine.__version__,
+        "commit": answers[0],
+        "changed": bool(answers[1]),
+    }
 
 
 def figures(rgb: np.ndarray) -> dict[str, Any]:
@@ -101,7 +126,8 @@ def jobs(folder: Path, chosen: str, per_case: int) -> list[tuple[Path, catalog.I
     """Every image is measured unchanged. Each case uses a different part of the images."""
     _, items = catalog.catalog()
     result = []
-    generation = 2 if chosen.endswith("-2") else 1
+    _, _, number = chosen.partition("-")
+    generation = int(number or 1)
     for view in VIEWS:
         if view.since > generation:
             continue
@@ -109,7 +135,7 @@ def jobs(folder: Path, chosen: str, per_case: int) -> list[tuple[Path, catalog.I
         numbers: list[list[int]] = [[] for _ in members]
         if view.per_case:
             for number, case in enumerate(CASES):
-                count = per_case * 4 if generation == 2 and case in FOCUS else per_case
+                count = per_case * 4 if generation >= 2 and case in FOCUS else per_case
                 for step in range(min(count, len(members))):
                     numbers[(number * 7 + step) % len(members)].append(number)
         result += [(folder, item, view, mine) for item, mine in zip(members, numbers, strict=True)]
@@ -121,7 +147,7 @@ def run(folder: Path, chosen: str, per_case: int, output: Path, workers: int | N
     todo = jobs(folder, chosen, per_case)
     started = time.monotonic()
     with gzip.open(output, "wt", encoding="utf-8") as file:
-        header = {"version": __version__, "set": chosen, "per_case": per_case}
+        header = {"set": chosen, "per_case": per_case, **origin()}
         file.write(json.dumps(header) + "\n")
         for name, rgb in generated().items():
             row = {"image": name, "group": "generated", "case": None, **figures(rgb)}
