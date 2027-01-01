@@ -72,9 +72,10 @@ photographs that came unchanged from a JPEG file, and practically never after re
 Small scattered payloads are usually missed elsewhere.
 
 Unencrypted text, code and JSON of 24 characters or more was found in 96% to 100% of the tests, when it starts at the
-first pixel in one of the searched layouts. Text at another position, scattered text and encrypted data are not found.
+first pixel in one of the searched layouts. At any other position, text of 40 characters or more was found in 99%, which
+versions up to 1.5.0 cannot do. Scattered text and encrypted data are not found.
 An ordinary result never means that hidden data cannot be found. See the
-[full results](docs/benchmark.md).
+[full results](docs/benchmark.md) and [text at any position](docs/benchmark-1.6.0-text.md).
 
 ## Install and run
 

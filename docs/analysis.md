@@ -317,8 +317,13 @@ The result names the layout, the pixel and the length, with the strength "Readab
 text at another position", which is only an observation: text can get into a picture without any intent to hide it.
 
 **One piece only.** This search finds text whose characters follow each other without a gap. It is no search for scattered or
-repeated data, and the result says nothing about either. If a text is repeated, the finding shows one long text. Scattered
+repeated data, and the result says nothing about either. If a text is repeated, the finding can show one long text,
+and remains of it in other layouts. Scattered
 text, text with regular gaps and random data that repeats are not found.
+
+**Results.** On pictures and texts that made no rule, ordinary text in one piece was found in 99.2% of the tests with 40 characters or more,
+in 87% with 24 and in 65% with 16. The position, channel and plane made no difference. Of 6,997 unchanged pictures, 5 reported
+a text. See [Text at any position](benchmark-1.6.0-text.md).
 
 **What is missed.** Short texts under 40 characters are found less often. Random characters that happen to be readable
 directly before or after a text are shown as part of it. All eight planes together and the lowest four are not searched,

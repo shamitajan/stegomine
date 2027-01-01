@@ -11,6 +11,8 @@ rules were fixed before the test pictures and texts were measured, and each vers
 - **False finds of text** did not rise: 1 of 8,124 unchanged pictures, against 3 with 1.4.0.
 - **The statistical tests** did not change. On these pictures 0.8% of 5,370 unchanged images raise a false alarm (1.2% on
   the pictures of 1.4.0). Screenshots are worst with 7.1%, then artwork with 4.1%.
+- **Later work:** the next version also finds text at other positions, see
+  [Text at any position](benchmark-1.6.0-text.md). This page describes 1.5.0.
 - **Not found, as before:** text at a random position, scattered text, and compressed or encrypted data without a known
   file type.
 - **The price:** of the texts that 1.4.0 found, 60 are missed now, mostly with 12 characters. 21,172 are newly found. The

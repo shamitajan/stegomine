@@ -61,21 +61,34 @@ def _pair(versions: list[_Version], keep: Keep, category: str | None = None) -> 
     return [_percent(rate(v.select(keep, category), _found).value) for v in versions]
 
 
+HEAD = [
+    "",
+    "Recall before",
+    "Recall now",
+    "False negatives before",
+    "Now",
+    "False positives before",
+    "Now",
+    "F1 before, half",
+    *(f"{name}, now" for name in SCORE),
+]
+
+
 def _scores(versions: list[_Version], parts: list[tuple[str, Keep, str | None]]) -> list[list[str]]:
     body = []
     for name, keep, category in parts:
-        for version in versions:
-            recall, wrong = rate(version.select(keep, category), _found), version.false(category)
-            if not recall.total:
-                continue
+        recall = [rate(version.select(keep, category), _found) for version in versions]
+        wrong = [version.false(category) for version in versions]
+        if recall[0].total:
             body.append(
                 [
                     name,
-                    version.header["version"] + (" new" if version is versions[1] else ""),
-                    str(recall),
-                    str(recall.total - recall.count),
-                    f"{wrong.count} of {wrong.total}",
-                    *_score(recall, wrong),
+                    _percent(recall[0].value),
+                    str(recall[1]),
+                    *(f"{item.total - item.count:,}" for item in recall),
+                    *(f"{item.count} of {item.total:,}" for item in wrong),
+                    _score(recall[0], wrong[0])[1],
+                    *_score(recall[1], wrong[1]),
                 ]
             )
     return body
@@ -100,7 +113,6 @@ def compare(old: Result, new: Result) -> str:
     def readable(kind: str, length: int, position: str) -> bool:
         return kind not in UNREADABLE and position in ELSEWHERE
 
-    head = ["", "Version", "Recall", "False negatives", "False positives", *SCORE]
     lines = [
         f"{before.header['set']} set, commit {before.header['commit'][:7]} against "
         f"{after.header['commit'][:7]}. {len(after.texts):,} pictures with one text, "
@@ -116,7 +128,7 @@ def compare(old: Result, new: Result) -> str:
         "",
     ]
     lines += _table(
-        head,
+        HEAD,
         _scores(
             versions,
             [
@@ -130,7 +142,7 @@ def compare(old: Result, new: Result) -> str:
     )
     lines += ["## By position", ""]
     lines += _table(
-        head,
+        HEAD,
         _scores(
             versions,
             [
@@ -141,7 +153,7 @@ def compare(old: Result, new: Result) -> str:
     )
     names = [view.name for view in CATEGORIES if any(r["category"] == view.name for r in old[1])]
     lines += ["## By picture category", ""]
-    lines += _table(head, _scores(versions, [(name, ordinary, name) for name in names]))
+    lines += _table(HEAD, _scores(versions, [(name, ordinary, name) for name in names]))
     files = [
         str(rate([r for r in v.clean if r["category"] == PALETTE_FILES], _wrong)) for v in versions
     ]

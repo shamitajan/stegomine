@@ -2,11 +2,25 @@
 
 ## Unreleased
 
-### Benchmark only, the application is unchanged
+### Analyze and Extract
+- **Text at any position:** a second search finds readable text that starts after the first pixel, at any bit, by rows or columns, in
+  single channels and planes and with either bit order. It shows the pixel where the text starts. Scattered text and text
+  with gaps are still not found, and the result does not tell whether data repeats
+- **Measured on pictures and texts that made no rule:** ordinary text of 40 characters or more is found in 99.2% of the tests, against
+  none with 1.5.0, and text of 16 characters in 65%. 5 of 6,997 unchanged pictures had a wrong find, against 2. See
+  [Text at any position](docs/benchmark-1.6.0-text.md)
+- Base64, hexadecimal and text in other scripts are looked for only in the lowest planes, as at the first pixel
+- **Slower:** the whole analysis takes 0.55 s instead of 0.29 s at 1 megapixel, and 7.5 s instead of 2.2 s at 24
+- The search from the first pixel and all pixel tests give the same results as in 1.5.0
+- A layout can skip up to 7 bits before its first byte, in Extract and as `skip_bits` in the API. New: `raw/search-text`, and
+  `texts` in the analysis and the JSON report
+
+### Benchmark
 - **Two new sets:** `validation-4` for checking new rules and `test-4`, which stays unmeasured until the next rules are fixed. Pixel
   art and palette images are new groups, and photographs are also measured in 16-bit color and with few colors
 - **Separate classes:** `python -m tools.benchmark evaluate` measures data in order, scattered data, repeated data, LSB
-  matching and text at nine positions, each by category with precision, recall and F1
+  matching and text at 14 positions, each by category with precision, recall and F1
+- `evaluate --searches` and `compare-searches` compare the searches of two versions by one rule
 - `audit` checks all sets for wrong files, similar pictures and shared texts. `performance` measures time and memory, and
   `color16` studies pictures with 16-bit color
 - Results of 1.5.0 and the cause of its false alarms on 16-bit color pictures:
