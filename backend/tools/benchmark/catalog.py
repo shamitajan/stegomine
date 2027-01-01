@@ -31,11 +31,21 @@ from typing import IO, Literal
 
 LIST = Path(__file__).with_name("images.json")
 TEXTS = Path(__file__).with_name("texts.json")
-SETS = ("tuning", "validation", "test", "validation-2", "test-2", "validation-3", "test-3")
-"""The first three sets served up to version 1.3.0, the next two for 1.4.0 and the last two for
-1.5.0. A set named `test` gives one final result. After that it only serves for development. All
-versions of one picture stay in one set, and so do all texts from one project."""
-TEXT_SETS = ("tuning", "validation-3", "test-3")
+SETS = (
+    "tuning",
+    "validation",
+    "test",
+    "validation-2",
+    "test-2",
+    "validation-3",
+    "test-3",
+    "validation-4",
+    "test-4",
+)
+"""The first three sets served up to version 1.3.0, the next two for 1.4.0, then two for 1.5.0 and
+two for 1.6.0. A set named `test` gives one final result. After that it only serves for development.
+All versions of one picture stay in one set, and so do all texts from one project."""
+TEXT_SETS = ("tuning", "validation-3", "test-3", "validation-4", "test-4")
 GROUPS = {
     "small": "small photographs from JPEG files",
     "large": "large photographs from JPEG files",
@@ -44,6 +54,8 @@ GROUPS = {
     "clip art": "flat drawings with few colors",
     "screenshots": "screenshots and figures of a manual",
     "icons": "small PNG files: icons, symbols and parts of games",
+    "pixel art": "pixel art and sprites of games",
+    "palette": "PNG files that store a color table",
 }
 MAX_FILE_BYTES = 100_000_000
 # Ubuntu removes replaced packages from its archive. Launchpad keeps them.

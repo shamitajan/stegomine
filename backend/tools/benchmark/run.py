@@ -51,6 +51,8 @@ VIEWS = (
     View("clip art", "clip art", HALF_MEGAPIXEL, since=2),
     View("screenshots", "screenshots", HALF_MEGAPIXEL, since=2),
     View("small PNG files", "icons", HALF_MEGAPIXEL, per_case=False, since=3),
+    View("pixel art", "pixel art", HALF_MEGAPIXEL, since=4),
+    View("palette images", "palette", HALF_MEGAPIXEL, since=4),
 )
 
 

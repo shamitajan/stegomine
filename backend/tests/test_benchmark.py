@@ -16,6 +16,10 @@ from tools.benchmark import catalog, metrics, rates, report, run
 from tools.benchmark.cases import CASES, Case, hide, load
 
 SHA = "ab" * 32
+OLD_IMAGES = 13_077
+OLD_IMAGES_HASH = "ebf2d62f6a223b4a7eb3f96df12fb20024df9b89c9c00a946df9947ca6a0cfce"
+OLD_TEXTS = 2_843
+OLD_TEXTS_HASH = "35c97ab0ac415f0a6d179e62db0c365abab15e843e7ea53fa0ea2f5a2a93599a"
 
 
 def test_the_image_list_is_complete_and_keeps_its_sets_apart():
@@ -24,8 +28,12 @@ def test_the_image_list_is_complete_and_keeps_its_sets_apart():
     assert {item.set for item in items} == set(catalog.SETS)
     assert {item.group for item in items} == set(catalog.GROUPS)
     assert {view.group for view in run.VIEWS} == set(catalog.GROUPS)
-    for name in ("validation-2", "test-2", "validation-3", "test-3"):
-        groups = set(catalog.GROUPS) - ({"icons"} if name.endswith("-2") else set())
+    for name in catalog.SETS[3:]:
+        groups = set(catalog.GROUPS)
+        if not name.endswith("-4"):
+            groups -= {"pixel art", "palette"}
+        if name.endswith("-2"):
+            groups -= {"icons"}
         assert {item.group for item in items if item.set == name} == groups
     assert sum(item.set == "test-3" and item.group != "icons" for item in items) >= 2_000
     assert sum(item.set == "test-3" and item.group == "icons" for item in items) >= 3_000
@@ -93,6 +101,62 @@ def test_old_cases_keep_their_names_and_order():
     assert len(CASES) == len({case.name for case in CASES}) == 198
     names = "\n".join(case.name for case in CASES[:162])
     assert hashlib.sha256(names.encode()).hexdigest()[:16] == "504e203f458854f9"
+
+
+def test_old_entries_of_the_lists_never_change():
+    for kind, count, expected in (
+        ("images", OLD_IMAGES, OLD_IMAGES_HASH),
+        ("texts", OLD_TEXTS, OLD_TEXTS_HASH),
+    ):
+        _, items = catalog.catalog(kind)
+        rows = [f"{i.set} {i.group} {i.source} {i.member} {i.sha256}" for i in items[:count]]
+        assert hashlib.sha256("\n".join(rows).encode()).hexdigest() == expected
+        assert not any(item.set.endswith("-4") for item in items[:count])
+        assert {item.set for item in items[count:]} == {"validation-4", "test-4"}
+
+
+def test_sources_of_the_new_sets_are_new_and_serve_one_set():
+    sources, items = catalog.catalog()
+    used = {}
+    for item in items:
+        used.setdefault(item.source, set()).add(item.set)
+    shared = {
+        sources[index].url
+        for index, sets in used.items()
+        if len(sets) > 1 and sets & {"validation-4", "test-4"}
+    }
+    # Open Images has a picture for each address, and the codec corpus holds separate collections.
+    assert len(shared) == 2
+    corpus = next(url for url in shared if "imazen/codec-corpus" in url)
+    assert next(iter(shared - {corpus})) == "https://open-images-dataset.s3.amazonaws.com/"
+    folders = {
+        name: {
+            "/".join(item.member.split("/")[:2])
+            if item.member.startswith("clic")
+            else item.member.split("/")[0]
+            for item in items
+            if item.set == name and sources[item.source].url == corpus
+        }
+        for name in ("validation-4", "test-4")
+    }
+    assert not folders["validation-4"] & folders["test-4"]
+
+
+@pytest.mark.parametrize(
+    "change", ["256 colors", "32 colors, dithered", "web colors", "16-bit color"]
+)
+def test_views_with_fewer_colors(change):
+    pixels = photo(200, 120)
+    changed = load(png_bytes(pixels), pixels=10**6, change=change, sha256=SHA)
+    assert changed.shape == pixels.shape
+    colors = len(np.unique(changed.reshape(-1, 3), axis=0))
+    if change == "16-bit color":
+        for index, bits in enumerate((5, 6, 5)):
+            highest = 2**bits - 1
+            kept = np.rint(changed[:, :, index].astype(int) * highest / 255)
+            assert np.array_equal(kept, pixels[:, :, index] >> 8 - bits)
+    else:
+        assert 2 < colors <= {"2": 256, "3": 32, "w": 216}[change[0]]
 
 
 @pytest.mark.parametrize("change", ["resized", "recolored"])
@@ -313,6 +377,8 @@ def test_the_text_list_keeps_projects_apart():
         used.setdefault(item.source, set()).add(item.set)
     shared = {sources[index].url.rsplit("/", 1)[1] for index, sets in used.items() if len(sets) > 1}
     assert shared == {"webtext.zip", "udhr2.zip"}
+    languages = [item for item in items if item.group == "UTF-8"]
+    assert len({item.member for item in languages}) == len(languages)
 
 
 @pytest.fixture

@@ -113,7 +113,34 @@ def recolored(picture: Image.Image, chance: np.random.Generator) -> Image.Image:
     return Image.fromarray(np.rint(values * 255).astype(np.uint8))
 
 
-CHANGES = {"resized": resized, "recolored": recolored}
+def reduced_colors(picture: Image.Image, colors: int, *, dithered: bool) -> Image.Image:
+    """The colors that fit the picture best, as when a program saves it with a color table."""
+    table = picture.quantize(colors, Image.Quantize.MEDIANCUT, dither=Image.Dither.NONE)
+    if dithered:
+        table = picture.quantize(colors, palette=table, dither=Image.Dither.FLOYDSTEINBERG)
+    return table.convert("RGB")
+
+
+def sixteen_bits(picture: Image.Image) -> Image.Image:
+    """Keep 5, 6 and 5 bits of red, green and blue, and stretch them to 0 to 255 by rounding."""
+    values = np.asarray(picture).astype(np.uint16)
+    result = np.empty(values.shape, np.uint8)
+    for channel, bits in enumerate((5, 6, 5)):
+        highest = (1 << bits) - 1
+        result[:, :, channel] = (
+            (values[:, :, channel] >> 8 - bits) * 255 + highest // 2
+        ) // highest
+    return Image.fromarray(result)
+
+
+CHANGES = {
+    "resized": resized,
+    "recolored": recolored,
+    "256 colors": lambda picture, _: reduced_colors(picture, 256, dithered=False),
+    "32 colors, dithered": lambda picture, _: reduced_colors(picture, 32, dithered=True),
+    "web colors": lambda picture, _: picture.convert("P", palette=Image.Palette.WEB).convert("RGB"),
+    "16-bit color": lambda picture, _: sixteen_bits(picture),
+}
 
 
 def load(
