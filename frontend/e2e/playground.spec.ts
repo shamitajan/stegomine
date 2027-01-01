@@ -8,7 +8,7 @@ watchPage()
 const table = (page: Page) => page.getByRole('table', { name: 'Results by configuration' })
 const row = (page: Page, name: string) => table(page).getByRole('row').filter({ hasText: name })
 const run = (page: Page) => page.getByRole('button', { name: /^Run \d+ configurations?$/ })
-const finished = (page: Page) => expect(run(page)).toBeVisible({ timeout: 20_000 })
+const finished = (page: Page) => expect(run(page)).toBeVisible({ timeout: 60_000 })
 const openPlayground = async (page: Page, file = cover) => {
   await openOriginal(page, file)
   await choose(page, 'Playground')
@@ -65,7 +65,7 @@ test('the same seed repeats a run and a changed list is pointed out', async ({ p
   await expect.poll(() => hashes[0]!.length).toBe(2)
   pass = 1
   await run(page).click()
-  await expect.poll(() => hashes[1]!.length).toBe(2)
+  await expect.poll(() => hashes[1]!.length, { timeout: 60_000 }).toBe(2)
   await finished(page)
   expect(hashes[1]).toEqual(hashes[0])
   await expect(page.getByText('The settings have changed since this run.')).toBeHidden()

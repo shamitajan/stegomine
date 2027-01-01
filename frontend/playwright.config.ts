@@ -8,6 +8,8 @@ export default defineConfig({
   // Tests share one server and read its session history.
   workers: 1,
   reporter: 'list',
+  // The Windows computers of GitHub sometimes stand still for half a minute.
+  timeout: 120_000,
   use: {
     baseURL: `http://127.0.0.1:${port}`,
     trace: 'retain-on-failure',
