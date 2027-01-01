@@ -293,8 +293,36 @@ these kinds of text and layouts. The [benchmark](benchmark.md) lists them by len
 
 **What is missed.** Texts of 12 characters are found less often, above all JSON files and XML with 70% and 78%. Long runs
 of letters without words, such as DNA and protein sequences, are missed more often than by 1.4.0. Encrypted data,
-compressed data without a signature, scattered data and data that starts further into the image are not found. Any
-layout can still be read by hand in Extract.
+compressed data without a signature, and scattered data are not found. Text that starts
+further into the image is the task of the next search. Any layout can still be read by hand in Extract.
+
+## Readable text at another position
+
+Text can also start anywhere else: behind other data, in the middle of the picture or at a bit that no byte boundary
+explains. This search takes every bit of a layout as a possible start. It runs after the search above and never
+changes its results. A text that is already listed there, or that belongs to a STEGOMINE payload, is not listed again.
+
+- **Layouts:** by rows and by columns, channels RGB, BGR, R, G and B, each single plane, planes 1 and 0 in both orders and
+  the lowest three, with the highest or the lowest bit of a byte first. Transparency is searched in single planes.
+- **Ordinary text, code and data:** the same table of character pairs as above. A picture has millions of possible starts, so
+  chance has more tries. Such text therefore needs 30 points instead of 20, which takes about 15 to 40 characters.
+- **Other scripts:** at least four letters of two bytes or three letters of three bytes in a row mark a place to look at. Letters such
+  as é and Ж need 35 points. Letters such as 中 need 55, because the patterns of pictures with few colors can look like them.
+- **Base64 and hexadecimal:** at least 40 characters in a row with hardly any repeated pair
+- **Large pictures:** each doubling above 1 megapixel adds one point to the limits.
+
+Other scripts, Base64 and hexadecimal are looked for only in planes 0 and 1 and in the lowest three together.
+
+The result names the layout, the pixel and the length, with the strength "Readable text". It raises the finding "Readable
+text at another position", which is only an observation: text can get into a picture without any intent to hide it.
+
+**One piece only.** This search finds text whose characters follow each other without a gap. It is no search for scattered or
+repeated data, and the result says nothing about either. If a text is repeated, the finding shows one long text. Scattered
+text, text with regular gaps and random data that repeats are not found.
+
+**What is missed.** Short texts under 40 characters are found less often. Random characters that happen to be readable
+directly before or after a text are shown as part of it. All eight planes together and the lowest four are not searched,
+and neither are compressed and encrypted data, files and long runs of letters without words.
 
 ## File contents
 

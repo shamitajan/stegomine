@@ -35,6 +35,7 @@ Browser (React)                    Python service on 127.0.0.1
 | `analysis/structure.py` | Exact checks for bytes that a PNG holds outside the picture |
 | `analysis/content.py` | Describes such bytes without opening them |
 | `analysis/layouts.py` | Tries common layouts and keeps those with readable data |
+| `analysis/text_search.py` | Finds readable text that starts anywhere else in the picture |
 | `analysis/text_pairs.py` | Generated table: which characters follow each other in text |
 | `analysis/evidence.py` | The words for all results and kinds of evidence, size ranges, comparison with ordinary images |
 | `analysis/rates.py` | Generated table: how often ordinary images reach each result |

@@ -15,6 +15,7 @@ Errors have one shape: `{"error": {"code", "message", "details"}}`.
 | `POST /images/{id}/extract` | Recover a payload |
 | `POST /images/{id}/analyze` | Statistics, metadata, findings and a summary |
 | `POST /images/{id}/raw/search` | Try common layouts and list those with readable data |
+| `POST /images/{id}/raw/search-text` | List readable text that starts anywhere else in the picture |
 | `POST /images/{id}/raw/preview` | Describe the bytes of one layout and show the first 256 |
 | `POST /images/{id}/raw/file` | Save up to 10 MB of one layout as a `.bin` file |
 | `GET /images/{id}/view` | PNG of a `channel` (`RGB`, `R`, `G`, `B`, or `A` for transparency) and optional `plane` (0 to 7) |
@@ -110,6 +111,7 @@ and `complete`, which is false when reading stopped at a limit.
 | `planes` | Reading order within a sample, 1 to 8 different numbers. 0 is the lowest bit |
 | `order` | `rows` or `columns` |
 | `first_bit` | Which bit of a byte comes first, `highest` or `lowest` |
+| `skip_bits` | 0 to 7 bits to skip before the first byte, 0 when it is missing |
 | `end_marker` | True when every ninth bit marks the last byte, as in stepic |
 | `seed` | 16 hexadecimal digits to read in the scattered order of STEGOMINE, behind its header |
 
@@ -117,6 +119,10 @@ and `complete`, which is false when reading stopped at a limit.
 when only the start matches a known type, `text` when the start is readable, and `unknown`. Text that is whole
 JSON is named "JSON data". `analyze`
 returns the results of the search as `layouts`.
+
+`raw/search-text` gives the same fields for text that starts later in the picture, and also `column` and `row` of
+the pixel with its first bit, counted from 0. Send `layout` and `offset` of a result to `raw/preview` or `raw/file` to read it.
+`analyze` returns these results as `texts`.
 
 ## Messages
 

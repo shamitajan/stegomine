@@ -23,7 +23,8 @@ investigates images for signs of hidden data, all in one workspace.
 ![A recovered payload](docs/images/extract.webp)
 
 - Reads raw bits for data from other programs: any channels, bit planes, direction and bit order, with a
-  preview. A search tries the common layouts. Nothing that is recovered is ever opened or run.
+  preview. One search tries the common layouts, another finds text that starts anywhere. Nothing that is
+  recovered is ever opened or run.
 
 **Analyze**
 - Estimates how many bits were replaced in planes 0 to 5 of each color channel, and marks the rows
