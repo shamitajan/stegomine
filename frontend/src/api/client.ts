@@ -180,6 +180,8 @@ export interface Layout {
   first_bit: 'highest' | 'lowest'
   /** Every ninth bit says whether the byte before it was the last one. */
   end_marker: boolean
+  /** Bits in front of the first byte, 0 to 7. */
+  skip_bits: number
 }
 
 /**
@@ -197,6 +199,12 @@ export interface LayoutHit {
   offset: number
   content: Content
   preview: string
+}
+
+/** Text that starts after the first pixel of a layout. Column and row count from 0. */
+export interface TextHit extends LayoutHit {
+  column: number
+  row: number
 }
 
 export interface RawRequest {
@@ -239,6 +247,7 @@ export interface Analysis {
   colors: Colors
   metadata: Metadata
   layouts: LayoutHit[]
+  texts: TextHit[]
   transparency: Transparency | null
   /** Why the pixel tests give no result, or null when they apply. */
   pixel_note: string | null
@@ -482,6 +491,7 @@ export const api = {
   },
 
   searchLayouts: (id: string) => postJson<LayoutHit[]>(`/images/${id}/raw/search`, {}),
+  searchTexts: (id: string) => postJson<TextHit[]>(`/images/${id}/raw/search-text`, {}),
 
   rawPreview: (id: string, options: RawRequest, signal: AbortSignal) =>
     postJson<RawPreview>(`/images/${id}/raw/preview`, options, signal),

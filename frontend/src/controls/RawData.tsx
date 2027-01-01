@@ -1,6 +1,6 @@
 import { Search } from 'lucide-react'
 import { useEffect, useState } from 'react'
-import { api, type Content, type Layout, type LayoutHit, type RawPreview } from '../api/client'
+import { api, type Content, type Layout, type LayoutHit, type RawPreview, type TextHit } from '../api/client'
 import { Button, Field, inputClass, Problem, Section, Segmented } from '../ui/controls'
 import { bytes, CHANNEL_NAMES, count } from '../ui/format'
 import { saveBlob } from '../ui/save'
@@ -14,6 +14,7 @@ interface Draft {
   order: Layout['order']
   first_bit: Layout['first_bit']
   end_marker: boolean
+  skip_bits: string
   seed: string
   offset: string
   length: string
@@ -21,7 +22,7 @@ interface Draft {
 
 const START: Draft = {
   channels: 'RGB', reversed: false, planes: [0], highestFirst: true, order: 'rows', first_bit: 'highest',
-  end_marker: false, seed: '', offset: '0', length: '',
+  end_marker: false, skip_bits: '0', seed: '', offset: '0', length: '',
 }
 
 const wholeNumber = (text: string) => (/^\d{1,12}$/.test(text.trim()) ? Number(text) : null)
@@ -36,6 +37,7 @@ function requestOf(draft: Draft) {
       order: draft.order,
       first_bit: draft.first_bit,
       end_marker: draft.end_marker,
+      skip_bits: Number(draft.skip_bits),
       seed: draft.seed.trim().toLowerCase() || null,
     },
     offset: wholeNumber(draft.offset) ?? 0,
@@ -46,6 +48,7 @@ function requestOf(draft: Draft) {
 function draftProblem(draft: Draft): string | null {
   if (!draft.channels) return 'Choose at least one channel.'
   if (!draft.planes.length) return 'Choose at least one bit plane.'
+  if (!/^[0-7]$/.test(draft.skip_bits.trim())) return 'Bits to skip must be a number from 0 to 7.'
   if (wholeNumber(draft.offset) === null) return 'Bytes to skip must be a whole number.'
   if (draft.length.trim() && !wholeNumber(draft.length)) return 'Bytes to save must be a whole number above 0.'
   if (draft.seed.trim() && !/^[0-9a-f]{16}$/i.test(draft.seed.trim())) return 'A seed has 16 characters: 0 to 9 and a to f.'
@@ -58,6 +61,7 @@ function fromHit(hit: LayoutHit): Draft {
   return {
     ...START,
     ...rest,
+    skip_bits: String(rest.skip_bits),
     seed: '',
     channels: sorted,
     reversed: channels.length > 1 && channels !== sorted,
@@ -68,12 +72,21 @@ function fromHit(hit: LayoutHit): Draft {
   }
 }
 
+function summary(hits: (LayoutHit | TextHit)[]): string {
+  const texts = hits.filter((hit) => 'row' in hit).length
+  const starts = hits.length - texts
+  return [
+    starts && `${count(starts)} ${starts === 1 ? 'layout' : 'layouts'} with readable data.`,
+    texts && `${count(texts)} ${texts === 1 ? 'text' : 'texts'} at another position.`,
+  ].filter(Boolean).join(' ')
+}
+
 function describe(content: Content): { title: string; text: string } {
   const size = content.length ? bytes(content.length) : ''
   return {
     complete: { title: `Complete ${content.name}, ${size}`, text: 'The file is whole and its own checksums match.' },
     signature: { title: `Recognized start: ${content.name}`, text: 'Only the start matches. The rest is not confirmed.' },
-    text: { title: `${content.name ?? 'Readable text'}, ${size}`, text: 'The start reads like text. This can happen by chance in areas of one color.' },
+    text: { title: `${content.name ?? 'Readable text'}, ${size}`, text: 'The start reads like text. This can happen by chance.' },
     unknown: { title: 'Nothing recognized', text: 'The bytes match no known file type and do not read like text.' },
   }[content.kind]
 }
@@ -81,7 +94,7 @@ function describe(content: Content): { title: string; text: string } {
 /** Reads the bits of any layout as bytes, for data that other programs stored. */
 export function RawData({ state }: { state: Case }) {
   const image = state.images.suspect!.image
-  const [hits, setHits] = useState<LayoutHit[] | null>(null)
+  const [hits, setHits] = useState<(LayoutHit | TextHit)[] | null>(null)
   const [searching, setSearching] = useState(false)
   const [draft, setDraft] = useState<Draft | null>(null)
   const [problem, setProblem] = useState<string | null>(null)
@@ -90,7 +103,8 @@ export function RawData({ state }: { state: Case }) {
     setSearching(true)
     setProblem(null)
     try {
-      const found = await api.searchLayouts(image.id)
+      const starts = await api.searchLayouts(image.id)
+      const found = [...starts, ...(await api.searchTexts(image.id))]
       setHits(found)
       if (found[0]) setDraft(fromHit(found[0]))
     } catch (error) {
@@ -111,8 +125,8 @@ export function RawData({ state }: { state: Case }) {
       {hits && (
         <div role="status">
           {hits.length === 0
-            ? 'No common layout starts with a known file type or readable text. Other layouts and encrypted data are not found this way.'
-            : `${count(hits.length)} ${hits.length === 1 ? 'layout' : 'layouts'} with readable data.`}
+            ? 'No common layout starts with a known file type or holds readable text. Other layouts, scattered text and encrypted data are not found this way.'
+            : summary(hits)}
         </div>
       )}
       {hits && hits.length > 0 && (
@@ -127,6 +141,7 @@ export function RawData({ state }: { state: Case }) {
                 <span className="block font-medium">{describe(hit.content).title}</span>
                 <span className="block text-xs text-muted">
                   {hit.layout.channels}, {hit.layout.planes.length > 1 ? 'planes' : 'plane'} {hit.layout.planes.join(', ')}, {hit.layout.order}
+                  {'row' in hit && `, from column ${count(hit.column)} and row ${count(hit.row)}`}
                 </span>
               </button>
             </li>
@@ -215,12 +230,16 @@ function Settings({ image, draft, onChange }: { image: { id: string; has_alpha: 
           <input className={inputClass} inputMode="numeric" placeholder="All" value={draft.length} onChange={(event) => onChange({ length: event.target.value })} />
         </label>
       </div>
-      <details open={draft.end_marker || draft.seed !== ''}>
+      <details open={draft.end_marker || draft.seed !== '' || draft.skip_bits.trim() !== '0'}>
         <summary className="text-muted hover:text-ink">Special formats</summary>
         <div className="mt-2 space-y-3">
           <label className="flex items-start gap-2">
             <input type="checkbox" className="mt-1 accent-ore" checked={draft.end_marker} onChange={(event) => onChange({ end_marker: event.target.checked })} />
             <span>Every ninth bit marks the last byte, as in stepic</span>
+          </label>
+          <label className="block space-y-1.5">
+            <span className="block text-muted">Bits to skip before the first byte, 0 to 7</span>
+            <input className={inputClass} inputMode="numeric" value={draft.skip_bits} onChange={(event) => onChange({ skip_bits: event.target.value })} />
           </label>
           <label className="block space-y-1.5">
             <span className="block text-muted">Scattered with this STEGOMINE seed</span>

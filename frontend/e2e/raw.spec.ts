@@ -101,3 +101,31 @@ test('JSON and text in another script are named and shown as they are', async ({
   await expect(preview.getByText(`Readable text, ${Buffer.byteLength(text)} bytes`)).toBeVisible()
   await expect(preview.getByText(text)).toBeVisible()
 })
+
+test('text that starts anywhere is found with its place, and saved', async ({ page }) => {
+  const message = 'Meet at the north gate at nine, and bring the old map.'
+  // 1,003 bits come first, so the text does not start at a whole byte.
+  const bits = [...Buffer.from(message)].map((byte) => byte.toString(2).padStart(8, '0')).join('')
+  let index = 0
+  await open(page, samplePng(480, 320, 8, [], (_x, _y, value) => {
+    const bit = bits[index++ - 1003]
+    return bit === undefined ? value : (value & ~1) | Number(bit)
+  }))
+  await page.getByRole('button', { name: 'Search common layouts' }).click()
+  await expect(raw(page).getByText('1 text at another position.')).toBeVisible()
+  await expect(raw(page).getByText('RGB, plane 0, rows, from column 334 and row 0')).toBeVisible()
+  await expect(page.getByLabel('Bits to skip before the first byte, 0 to 7')).toHaveValue('3')
+  await expect(page.getByLabel('Bytes to skip')).toHaveValue('125')
+  const preview = page.getByRole('region', { name: 'Preview' })
+  await expect(preview.getByText(`Readable text, ${message.length} bytes`)).toBeVisible()
+  const saved = await saveDownload(page, () => preview.getByRole('button', { name: /^Save/ }).click())
+  expect(saved.data.toString()).toBe(message)
+  await page.getByLabel('Bits to skip before the first byte, 0 to 7').fill('8')
+  await expect(raw(page).getByText('Bits to skip must be a number from 0 to 7.')).toBeVisible()
+
+  await choose(page, 'Analyze')
+  await page.getByRole('button', { name: 'Analyze image' }).click()
+  const findings = page.getByRole('region', { name: 'Findings' })
+  await expect(findings.getByText('Readable text at another position')).toBeVisible()
+  await expect(findings.getByText(/3 bits skipped, from column 334 and row 0: readable text, 54 bytes/)).toBeVisible()
+})
