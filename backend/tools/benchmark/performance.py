@@ -44,7 +44,8 @@ def _sized(content: Path, pixels: int) -> Image.Image:
         rgb = np.asarray(picture.convert("RGB"))
     height, width = rgb.shape[:2]
     scale = (pixels / (height * width)) ** 0.5
-    rows, columns = round(height * scale), round(width * scale)
+    # Rounded down, because the largest size is also the limit of the application.
+    rows, columns = int(height * scale), int(width * scale)
     if scale > 1:
         rgb = np.pad(rgb, ((0, rows - height), (0, columns - width), (0, 0)), "symmetric")
         return Image.fromarray(rgb)

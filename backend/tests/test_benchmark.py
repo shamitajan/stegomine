@@ -550,8 +550,8 @@ def test_size_ranges_are_checked_against_what_was_hidden():
     rows = [row(wide.name, 2_000, 4_000)] * 3 + [row(wide.name, 1_000, 2_000)]
     rows += [row(small.name, 5_000, 9_000), row("RGB plane 0, LSB matching, 1%", 1, 2)]
     text = "\n".join(report._sizes(rows, ["artwork"]))
-    assert "| 5% filled or more | 75.0% (30% to 95%), 3 of 4 | 25.0% | 2.0 |" in text
-    assert "| under 5% filled | 0.0% (0% to 79%), 0 of 1 | 0.0% | 1.8 |" in text
+    assert "| 5% filled or more | 75.0% (30.1% to 95.4%), 3 of 4 | 25.0% | 2.0 |" in text
+    assert "| under 5% filled | 0.0% (0.0% to 79.3%), 0 of 1 | 0.0% | 1.8 |" in text
 
 
 def test_the_shown_rates_are_counted_from_saved_results(monkeypatch, tmp_path):

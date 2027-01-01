@@ -83,7 +83,9 @@ def _class_tables(rows: list[Row], false: dict[str, Rate], names: list[str]) -> 
     lines += [
         "Recall counts every alarm of a pixel test. All cases of a class count equally, so it "
         "depends on the chosen amounts. `New` counts only pictures that raise no alarm unchanged. "
-        "`Right plane` is the share of alarms that name a plane with hidden data.",
+        "`Right plane` is the share of them that is right when an alarm names planes, and the test "
+        "for impossible colors names none. A precision of 100% only means that no false alarm "
+        "occurred among these pictures.",
         "",
     ]
     for kind in CLASSES:
@@ -94,14 +96,14 @@ def _class_tables(rows: list[Row], false: dict[str, Rate], names: list[str]) -> 
             if not mine:
                 continue
             found = rate(mine, alarm)
-            alarms = [row for row in mine if alarm(row)]
+            named = [row for row in mine if row["places"]]
             body.append(
                 [
                     name,
                     str(found),
                     _percent(1 - found.value),
                     _percent(rate([r for r in mine if not r["before"]], _new).value),
-                    _percent(rate(alarms, _right_plane).value),
+                    _percent(rate(named, _right_plane).value),
                     str(false[name]),
                     *_score(found, false[name]),
                 ]

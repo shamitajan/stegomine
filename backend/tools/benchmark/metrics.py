@@ -34,7 +34,7 @@ class Rate:
         if not self.total:
             return "none tested"
         low, high = self.interval
-        return f"{self.value:.1%} ({low:.0%} to {high:.0%}), {self.count} of {self.total}"
+        return f"{self.value:.1%} ({low:.1%} to {high:.1%}), {self.count} of {self.total}"
 
 
 def rate(rows: Iterable[Row], hit: Callable[[Row], bool]) -> Rate:

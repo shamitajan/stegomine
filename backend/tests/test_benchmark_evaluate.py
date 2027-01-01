@@ -7,8 +7,9 @@ from concurrent.futures import ThreadPoolExecutor
 import numpy as np
 import pytest
 from conftest import photo, png_bytes
+from PIL import Image
 
-from tools.benchmark import audit, catalog, evaluate, run
+from tools.benchmark import audit, catalog, color16, evaluate, performance, run
 from tools.benchmark.evaluate import HIDDEN, LATTICE, PIECES, PLACES, POSITIONS, hide_data
 from tools.benchmark.evaluate_report import render
 
@@ -35,6 +36,13 @@ def test_each_case_changes_only_what_it_says(case):
         found = (changed[:, :, mine] >> plane & 1).mean()
         # A short block has as many ones as chance gave it.
         assert found == pytest.approx(share, abs=0.10 * case.share if case.block else 0.02)
+
+
+@pytest.mark.parametrize("size", [(327, 245), (301, 777), (1920, 1080)])
+def test_a_resized_picture_stays_within_the_limit_of_the_application(tmp_path, size):
+    Image.new("RGB", size).save(tmp_path / "a.png")
+    width, height = performance._sized(tmp_path / "a.png", performance.SIZES[-1]).size
+    assert 23_900_000 < width * height <= 24_000_000
 
 
 def test_names_are_unique_and_classes_are_separate():
@@ -208,3 +216,13 @@ def test_the_audit_finds_copies_changes_and_shared_lines(folder):
     found = audit.audit(folder, ["validation-4"], 1)
     assert "- tuning and validation-4: " in found
     assert "with another set: 1." in found
+
+
+@pytest.mark.parametrize("name", [name for name in color16.VARIANTS if name.startswith("5-6-5")])
+def test_reduced_colors_have_a_fixed_pattern_that_hidden_data_breaks(name):
+    bits, way = color16.VARIANTS[name]
+    reduced = color16.reduce(photo(240, 160), bits, way)
+    assert [len(np.unique(reduced[:, :, c])) <= 1 << bits[c] for c in range(3)] == [True] * 3
+    assert color16.fitting(reduced) == 1
+    assert color16.fitting(photo(240, 160)) < 0.1
+    assert color16.fitting(hide_data(reduced, HIDDEN[0], SHA)) < 1
