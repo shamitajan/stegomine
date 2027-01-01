@@ -58,6 +58,7 @@ def test_kinds_of_evidence():
         "chi_square": "statistical",
         "impossible_colors": "statistical",
         "readable_layouts": "observation",
+        "text_elsewhere": "observation",
         "pixel_section_bytes": "observation",
         "pixel_rows": "observation",
         "trailing_data": "observation",

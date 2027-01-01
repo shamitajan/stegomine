@@ -590,6 +590,7 @@ def test_raw_data_journey(client):
         "order": "rows",
         "first_bit": "highest",
         "end_marker": False,
+        "skip_bits": 0,
     }
     assert (hit["content"]["kind"], hit["content"]["length"]) == ("text", len(HOSTILE_TEXT))
 

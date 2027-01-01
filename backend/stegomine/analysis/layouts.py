@@ -70,6 +70,8 @@ def describe_layout(layout: Layout) -> str:
     parts = [f"{layout.channels}, {noun} {planes}, {layout.order}", f"{layout.first_bit} bit first"]
     if layout.end_marker:
         parts.append("every ninth bit marks the end")
+    if layout.skip_bits:
+        parts.append(f"{layout.skip_bits} bit{'s' if layout.skip_bits > 1 else ''} skipped")
     if layout.seed is not None:
         parts.append(f"scattered with seed {layout.seed.hex()}")
     return ", ".join(parts)

@@ -403,6 +403,7 @@ class AnalysisOut(BaseModel):
     transparency: TransparencyOut | None = Field(description="Null without transparency.")
     pixel_note: str | None = Field(description="Why the pixel tests give no result.")
     layouts: list[LayoutHitOut] = Field(description="Readable data in common layouts.")
+    texts: list[TextHitOut] = Field(description="Readable text at other positions.")
     vocabulary: VocabularyOut = Field(description="Names of the levels and kinds of evidence.")
 
     @classmethod
@@ -418,6 +419,7 @@ class AnalysisOut(BaseModel):
             else None,
             pixel_note=analysis.pixel_note,
             layouts=[LayoutHitOut.model_validate(item) for item in analysis.layouts],
+            texts=[TextHitOut.model_validate(item) for item in analysis.texts],
             metadata=MetadataOut.model_validate(analysis.metadata),
             detection=DetectionOut.of(analysis.detection),
             vocabulary=VocabularyOut.current(),
@@ -554,11 +556,18 @@ class LayoutIn(BaseModel):
     first_bit: Literal["highest", "lowest"] = "highest"
     end_marker: bool = Field(default=False, description="Every ninth bit marks the last byte.")
     seed: str | None = Field(default=None, pattern="^[0-9a-f]{16}$")
+    skip_bits: int = Field(default=0, ge=0, le=7, description="Bits in front of the first byte.")
 
     def layout(self) -> Layout:
         seed = bytes.fromhex(self.seed) if self.seed else None
         return Layout(
-            self.channels, tuple(self.planes), self.order, self.first_bit, self.end_marker, seed
+            self.channels,
+            tuple(self.planes),
+            self.order,
+            self.first_bit,
+            self.end_marker,
+            seed,
+            self.skip_bits,
         )
 
 
@@ -568,6 +577,7 @@ class LayoutOut(Out):
     order: Literal["rows", "columns"]
     first_bit: Literal["highest", "lowest"]
     end_marker: bool
+    skip_bits: int
 
 
 class ContentOut(Out):
@@ -584,6 +594,11 @@ class LayoutHitOut(Out):
     offset: int
     content: ContentOut
     preview: str
+
+
+class TextHitOut(LayoutHitOut):
+    column: int = Field(description="The pixel with the first bit, from 0.")
+    row: int
 
 
 class RawIn(BaseModel):

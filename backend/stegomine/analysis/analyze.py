@@ -11,6 +11,7 @@ from .findings import PALETTE_NOTE, Finding, Summary, interpret, summarize
 from .layouts import LayoutHit, search
 from .metadata import Metadata, inspect
 from .statistics import ChannelStatistics, measure
+from .text_search import TextHit, search_text, stored_payloads
 from .transparency import Transparency, measure_transparency
 
 
@@ -26,6 +27,9 @@ class Analysis:
     pixel_note: str | None
     """Why the pixel tests give no result, or None when they apply."""
     layouts: tuple[LayoutHit, ...]
+    """Readable data at the start of a layout."""
+    texts: tuple[TextHit, ...]
+    """Readable text that starts anywhere else."""
 
 
 def analyze(image: LoadedImage) -> Analysis:
@@ -34,10 +38,11 @@ def analyze(image: LoadedImage) -> Analysis:
     metadata = inspect(image)
     detection = detect(image.rgb)
     layouts = search(image)
+    texts = search_text(image, layouts, stored_payloads(detection))
     transparency = measure_transparency(image)
     palette = image.has_palette
     findings = interpret(
-        channels, colors, metadata, detection, layouts, transparency, palette=palette
+        channels, colors, metadata, detection, layouts, transparency, texts, palette=palette
     )
     return Analysis(
         channels=channels,
@@ -49,4 +54,5 @@ def analyze(image: LoadedImage) -> Analysis:
         transparency=transparency,
         pixel_note=PALETTE_NOTE if palette else None,
         layouts=layouts,
+        texts=texts,
     )

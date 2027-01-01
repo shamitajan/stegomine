@@ -160,7 +160,7 @@ def _script(char: str) -> str | None:
 
 
 @lru_cache(1)
-def _pairs() -> tuple[np.ndarray, np.ndarray]:
+def pair_table() -> tuple[np.ndarray, np.ndarray]:
     size = len(CHARACTERS)
     table = np.frombuffer(zlib.decompress(base64.b64decode(PAIRS)), np.int8)
     places = np.full(128, -1)
@@ -168,15 +168,9 @@ def _pairs() -> tuple[np.ndarray, np.ndarray]:
     return table.reshape(size, size) / 10, places
 
 
-def text_score(text: str) -> float:
-    """How strongly the start of readable characters looks like language, code or data.
-
-    The best sum from the start counts, because random characters can follow a short text.
-    """
-    text = text[:SCORED_BYTES]
-    if len(text) < SCORED_MINIMUM:
-        return 0.0
-    table, places = _pairs()
+def text_scores(text: str) -> np.ndarray:
+    """The points that each character adds. Each different pair of characters counts once."""
+    table, places = pair_table()
     codes = np.array([ord(char) for char in text])
     index = np.where(codes < 128, places[np.minimum(codes, 127)], -1)
     known = np.flatnonzero((index[:-1] >= 0) & (index[1:] >= 0))
@@ -191,7 +185,18 @@ def text_score(text: str) -> float:
             for char, place in letters.items():
                 good = _script(char) == usual
                 scores[place] = LETTER_SCORES[char > "\u07ff"] if good else FOREIGN_LETTER_SCORE
-    return float(max(0.0, np.cumsum(scores).max()))
+    return scores
+
+
+def text_score(text: str) -> float:
+    """How strongly the start of readable characters looks like language, code or data.
+
+    The best sum from the start counts, because random characters can follow a short text.
+    """
+    text = text[:SCORED_BYTES]
+    if len(text) < SCORED_MINIMUM:
+        return 0.0
+    return float(max(0.0, np.cumsum(text_scores(text)).max()))
 
 
 def _json_length(text: str) -> int:

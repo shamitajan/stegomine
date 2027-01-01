@@ -36,6 +36,8 @@ class Layout:
     """Every ninth bit says whether the byte before it was the last one."""
     seed: bytes | None = None
     """Read in the scattered order of STEGOMINE, behind the place of its header."""
+    skip_bits: int = 0
+    """Bits in front of the first byte, for data that does not start at a whole byte."""
 
     def __post_init__(self) -> None:
         if (
@@ -56,6 +58,8 @@ class Layout:
             )
         if self.seed is not None and len(self.seed) != SEED_BYTES:
             raise StegomineError("invalid_seed", "A seed has 8 bytes.", 422)
+        if not 0 <= self.skip_bits <= 7:
+            raise StegomineError("invalid_skip", "Choose 0 to 7 bits to skip.", 422)
 
     @property
     def bits_per_byte(self) -> int:
@@ -81,7 +85,7 @@ class RawReader:
             start = samples_needed(HEADER_BYTES, planes)
             samples = max(0, samples - start)
             self._placement = Placement(start, samples, layout.seed)
-        self.capacity = samples * planes // layout.bits_per_byte
+        self.capacity = max(0, samples * planes - layout.skip_bits) // layout.bits_per_byte
         """How many whole bytes this layout holds."""
 
     def _samples(self, first: int, count: int) -> np.ndarray:
@@ -125,7 +129,8 @@ class RawReader:
         bitorder = "big" if self.layout.first_bit == "highest" else "little"
         for start in range(offset, offset + length, STEP):
             count = min(STEP, offset + length - start)
-            bits = self._bits(start * size, count * size).reshape(count, size)
+            first = start * size + self.layout.skip_bits
+            bits = self._bits(first, count * size).reshape(count, size)
             last = np.flatnonzero(bits[:, 8]) if self.layout.end_marker else ()
             if len(last):
                 bits = bits[: last[0] + 1]

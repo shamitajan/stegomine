@@ -322,7 +322,7 @@ def test_a_text_that_is_longer_than_the_sample():
 
 
 def test_the_score_table_is_complete():
-    table, places = content._pairs()
+    table, places = content.pair_table()
     assert table.shape == (98, 98)
     assert table[places[ord("t")], places[ord("h")]] > 3 > 0 > table[places[ord("q")], places[122]]
     assert content.text_score("the") == 0

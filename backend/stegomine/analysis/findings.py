@@ -31,6 +31,7 @@ from .metadata import Metadata
 from .rates import RATES
 from .statistics import ChannelStatistics
 from .structure import LARGE_BYTES, PixelData, SectionNote
+from .text_search import TextHit
 from .transparency import Transparency
 from .weighted import PLANES, Stretch, WeightedPlane, contradicts
 
@@ -649,6 +650,29 @@ def readable_layouts(layouts: tuple[LayoutHit, ...]) -> Finding:
     )
 
 
+def text_elsewhere(texts: tuple[TextHit, ...]) -> Finding:
+    shown = [
+        f"{describe_layout(hit.layout)}, from column {hit.column:,} and row {hit.row:,}: "
+        f"{describe_content(hit.content)}"
+        for hit in texts
+    ]
+    more = f"; and {len(shown) - 3} more" if len(shown) > 3 else ""
+    return Finding(
+        "text_elsewhere",
+        "suspected" if texts else "ordinary",
+        "Readable text at another position",
+        "; ".join(shown[:3]) + more if shown else "None",
+        "Suspected when an unbroken row of bits after the first pixel reads like language, code or "
+        "data, in one of the layouts that common programs use.",
+        "Text can be stored without encryption from any pixel on, for example behind other data. "
+        "Scattered text, text with gaps and encrypted data are not found. This does not tell "
+        "whether the data repeats.",
+        "A large picture has millions of places where a few characters can look like text by "
+        "chance. Read the text before drawing a conclusion.",
+        kind="observation",
+    )
+
+
 def file_structure(metadata: Metadata) -> list[Finding]:
     trailing = metadata.trailing
     unknown = metadata.unknown_chunks
@@ -841,11 +865,16 @@ def interpret(
     detection: Detection,
     layouts: tuple[LayoutHit, ...],
     transparency: Transparency | None = None,
+    texts: tuple[TextHit, ...] = (),
     *,
     palette: bool = False,
 ) -> tuple[Finding, ...]:
     payload = _payload(detection)
-    others = [*statistical_findings(channels, colors, palette=palette), readable_layouts(layouts)]
+    others = [
+        *statistical_findings(channels, colors, palette=palette),
+        readable_layouts(layouts),
+        text_elsewhere(texts),
+    ]
     if transparency:
         others.append(_transparency(transparency))
     others += file_structure(metadata)

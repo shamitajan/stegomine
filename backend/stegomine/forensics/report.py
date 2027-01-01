@@ -38,6 +38,7 @@ METHODS = [
     WEIGHTED_METHOD,
     COLOR_METHOD,
     "Search for readable data in the first 512 bytes of common pixel layouts.",
+    "Search for readable text at every later bit of common pixel layouts, by pairs of characters.",
     "MSE and PSNR over all RGB values. SSIM with an 11 by 11 Gaussian window "
     "(Wang and others, 2004).",
 ]
@@ -110,6 +111,14 @@ def collect(
                 **asdict(item),
             }
             for item in analysis.layouts
+        ],
+        "texts": [
+            {
+                "description": describe_layout(item.layout),
+                "result": describe_content(item.content),
+                **asdict(item),
+            }
+            for item in analysis.texts
         ],
         "transparency": asdict(analysis.transparency) if analysis.transparency else None,
         "pixel_note": analysis.pixel_note,
@@ -368,6 +377,24 @@ def to_html(data: ReportData) -> bytes:
                 [
                     [item["description"], item["offset"], item["result"], item["preview"]]
                     for item in facts["layouts"]
+                ],
+            ),
+        ]
+    if facts["texts"]:
+        sections += [
+            "<h3>Readable text at other positions</h3>",
+            table(
+                ["Layout", "Column", "Row", "Skipped bytes", "Result", "Start"],
+                [
+                    [
+                        item["description"],
+                        item["column"],
+                        item["row"],
+                        item["offset"],
+                        item["result"],
+                        item["preview"],
+                    ]
+                    for item in facts["texts"]
                 ],
             ),
         ]
