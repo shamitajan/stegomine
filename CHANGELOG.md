@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+### Benchmark only, the application is unchanged
+- **Two new sets:** `validation-4` for checking new rules and `test-4`, which stays unmeasured until the next rules are fixed. Pixel
+  art and palette images are new groups, and photographs are also measured in 16-bit color and with few colors
+- **Separate classes:** `python -m tools.benchmark evaluate` measures data in order, scattered data, repeated data, LSB
+  matching and text at nine positions, each by category with precision, recall and F1
+- `audit` checks all sets for wrong files, similar pictures and shared texts. `performance` measures time and memory, and
+  `color16` studies pictures with 16-bit color
+- Results of 1.5.0 and the cause of its false alarms on 16-bit color pictures:
+  [Baseline of 1.5.0](docs/benchmark-1.6.0-baseline.md)
+
 ## 1.5.0 (2026-12-31)
 
 ### Analyze and Extract

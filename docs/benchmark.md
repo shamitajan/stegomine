@@ -18,6 +18,9 @@ rules were fixed before the test pictures and texts were measured, and each vers
 
 These results hold for the tested kinds of text, layouts and pictures. They say nothing about other methods.
 
+A newer measurement of 1.5.0, with pixel art, palette images and 16-bit color, and with separate classes of hidden data, is in
+[Baseline of 1.5.0 for the work on 1.6.0](benchmark-1.6.0-baseline.md).
+
 ## Hidden text
 
 ### Text reported in unchanged pictures

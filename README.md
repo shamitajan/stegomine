@@ -171,6 +171,7 @@ This runs the linter, the engine and API tests, the interface build and the brow
 - [Hiding and recovering data](docs/steganography.md)
 - [Analysis methods](docs/analysis.md)
 - [Detection benchmark](docs/benchmark.md)
+- [Baseline of 1.5.0 on newer pictures and texts](docs/benchmark-1.6.0-baseline.md)
 - [Payload format](docs/payload-format.md)
 - [Security](docs/security.md)
 - [Local API](docs/api.md)
