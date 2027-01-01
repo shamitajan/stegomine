@@ -12,6 +12,7 @@ from PIL import Image
 from tools.benchmark import audit, catalog, color16, evaluate, performance, run
 from tools.benchmark.evaluate import HIDDEN, LATTICE, PIECES, PLACES, POSITIONS, hide_data
 from tools.benchmark.evaluate_report import render
+from tools.benchmark.searches_report import compare
 
 SHA = "ab" * 32
 
@@ -98,19 +99,21 @@ def test_texts_can_be_read_back_where_they_were_written(position):
     after = evaluate.hide_text(before, data, position, np.random.default_rng(5))
     changed = np.flatnonzero((before ^ after).reshape(-1))
     assert 0 < len(changed) <= len(data) * 8
-    flat = after.reshape(-1)
-    plane = 2 if position.startswith("plane 2") else 0
-    if position.startswith("red"):
-        flat = flat[::3]
-    elif position.startswith("columns"):
-        flat = after.transpose(1, 0, 2).reshape(-1)
-    elif position == "every 5th value":
-        flat = flat[::5]
-    bits = flat >> plane & 1
-    starts = [shift for shift in range(8) if data in np.packbits(bits[shift:]).tobytes()]
+    channels = {"red": [0], "green": [1], "blue": [2, 1, 0]}.get(position.split()[0], [0, 1, 2])
+    flat = after[:, :, channels]
+    if position.startswith("columns"):
+        flat = flat.transpose(1, 0, 2)
+    flat = flat.reshape(-1)[:: 5 if position == "every 5th value" else 1]
+    planes = {"plane 2": [2], "planes": [1, 0], "plane 5": [5], "green": [1]}
+    planes = next((found for name, found in planes.items() if position.startswith(name)), [0])
+    bits = np.stack([flat >> plane & 1 for plane in planes], 1).reshape(-1)
+    order = "little" if position.startswith("lowest") else "big"
+    starts = [
+        shift for shift in range(8) if data in np.packbits(bits[shift:], bitorder=order).tobytes()
+    ]
     if position == "scattered":
         assert starts == []
-    elif position == "random bit":
+    elif position.endswith("random bit"):
         assert starts and starts[0] > 0
     elif position == "up to the last pixel":
         assert np.packbits(bits[-len(data) * 8 :]).tobytes() == data
@@ -118,7 +121,7 @@ def test_texts_can_be_read_back_where_they_were_written(position):
         assert 0 in starts
         begins = np.packbits(bits).tobytes().startswith(data)
         assert begins == (position in ("first pixel", "every 5th value"))
-    assert evaluate.hide_text(before[:8, :8], data, position, np.random.default_rng(5)) is None
+    assert evaluate.hide_text(before[:6, :8], data, position, np.random.default_rng(5)) is None
 
 
 @pytest.fixture
@@ -166,6 +169,7 @@ def test_a_run_repeats_and_gives_tables(folder, monkeypatch):
         for row in rows:
             row.pop("seconds", None)
             row.pop("search_seconds", None)
+            row.pop("elsewhere_seconds", None)
         results.append(rows)
     assert results[0] == results[1]
     assert header["images.json"] == hashlib.sha256(catalog.LIST.read_bytes()).hexdigest()
@@ -177,6 +181,36 @@ def test_a_run_repeats_and_gives_tables(folder, monkeypatch):
     table = render(header, rows)
     for part in ("### repeated", "## Text at different positions", "palette files, as stored"):
         assert part in table
+
+
+def test_two_versions_are_compared_by_the_same_rule(folder, monkeypatch):
+    chosen = tuple(case for case in HIDDEN if case.text or case.name.startswith("RGB plane 0, 8"))
+    for place in ("evaluate", "evaluate_report", "searches_report"):
+        monkeypatch.setattr(f"tools.benchmark.{place}.HIDDEN", chosen)
+        written = (("prose", 200, "first pixel"), ("prose", 200, "random bit"))
+        monkeypatch.setattr(f"tools.benchmark.{place}.TEXTS", written)
+    evaluate.run(folder, "validation-4", 1, 2, folder / "new", 1, False)
+    monkeypatch.setattr(evaluate, "search_text", None)
+    evaluate.run(folder, "validation-4", 1, 2, folder / "old", 1, False)
+    old, new = (run.read(folder / name) for name in ("old", "new"))
+    assert not any("levels" in row for row in new[1])
+    found = {
+        name: [r["found"] for r in rows[1] if r.get("text") == 1]
+        for name, rows in (("old", old), ("new", new))
+    }
+    assert found == {"old": [False, False], "new": [True, True]}
+    assert all(row["found"] and not row["wrong"] for row in new[1] if "text" in row)
+    table = compare(old, new)
+    assert "are not found now: 0." in table and "gives another result: 0 of" in table
+    with pytest.raises(SystemExit):
+        compare(old, (new[0], new[1][:-1]))
+
+
+def test_a_report_of_something_else_is_wrong():
+    data = b"Meet at the north gate at nine."
+    assert evaluate._holds(b"x" + data[4:25], data, 16)
+    assert not evaluate._holds(data[:15], data, 16)
+    assert not evaluate._holds(b"Another text", data, evaluate.PIECE)
 
 
 def test_every_case_uses_its_number_of_pictures(monkeypatch, tmp_path):

@@ -145,8 +145,8 @@ def _text_tables(rows: list[Row], wrong: Rate, false: dict[str, Rate]) -> list[s
 
     lines = ["## Text at different positions", ""]
     lines += [
-        "Found means that the search reports a text that begins with the hidden one. Whole means "
-        "that every character was read. Compressed bytes are left out of the first table.",
+        "Found means that the search reports at least half of the hidden text in one piece. Whole "
+        "means that every character was read. Compressed bytes are left out of the first table.",
         "",
     ]
     readable = [row for row in rows if TEXTS[row["text"]][0] not in UNREADABLE]

@@ -58,6 +58,7 @@ def main() -> None:
     classes.add_argument("--per-text", type=int, default=20, help="pictures per text, in all")
     classes.add_argument("--output", type=Path, required=True)
     classes.add_argument("--workers", type=int)
+    classes.add_argument("--searches", action="store_true", help="without the pixel tests")
     checked = commands.add_parser("audit", help="check that the sets have nothing in common")
     checked.add_argument("folder", type=Path)
     checked.add_argument("--set", choices=catalog.SETS, action="append", help="compare this set")
@@ -68,6 +69,9 @@ def main() -> None:
     against = commands.add_parser("compare-texts", help="two saved results of `texts`")
     against.add_argument("old", type=Path)
     against.add_argument("new", type=Path)
+    searches = commands.add_parser("compare-searches", help="two saved results of `evaluate`")
+    searches.add_argument("old", type=Path)
+    searches.add_argument("new", type=Path)
     tables = commands.add_parser("report", help="print tables from saved results")
     tables.add_argument("results", type=Path)
     shown = commands.add_parser("rates", help="write the rates that the application shows")
@@ -105,6 +109,7 @@ def main() -> None:
             options.per_text,
             options.output,
             options.workers,
+            not options.searches,
         )
     elif options.command == "audit":
         from . import audit
@@ -116,6 +121,10 @@ def main() -> None:
         print(performance.performance(options.folder, options.set))
     elif options.command == "compare-texts":
         print(texts.compare(*(run.read(path)[1] for path in (options.old, options.new))))
+    elif options.command == "compare-searches":
+        from .searches_report import compare
+
+        print(compare(run.read(options.old), run.read(options.new)))
     elif options.command == "rates":
         # Older versions that --engine measures do not hold this table.
         from . import rates
@@ -125,6 +134,8 @@ def main() -> None:
         print(layouts.measure(options.folder, options.set, options.workers))
     elif options.command == "report":
         header, rows = run.read(options.results)
+        if not header.get("pixel_tests", True):
+            parser.error("results without the pixel tests need compare-searches")
         render = texts.render if "per_analysis" in header else report.render
         if header.get("kind") == "evaluate":
             from .evaluate_report import render

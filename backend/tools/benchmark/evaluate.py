@@ -28,13 +28,20 @@ from typing import Any
 
 import numpy as np
 
+from stegomine import config
 from stegomine.analysis.analyze import analyze
 from stegomine.analysis.colors import check_colors
 from stegomine.analysis.findings import statistical_findings
-from stegomine.analysis.layouts import search
+from stegomine.analysis.layouts import describe_layout, search
 from stegomine.analysis.statistics import measure
 from stegomine.core.image import LoadedImage, load_png
 from stegomine.stego.raw import RawReader
+
+try:
+    from stegomine.analysis.text_search import search_text
+except ImportError:
+    # Version 1.5.0 searches from the first pixel only.
+    search_text = None
 
 from . import catalog, texts
 from .cases import Case, hide, load, random
@@ -125,8 +132,16 @@ POSITIONS = (
     "columns, random byte",
     "every 5th value",
     "scattered",
+    "green only, plane 1, random bit",
+    "planes 1 and 0, random bit",
+    "plane 5, random bit",
+    "blue first, random bit",
+    "lowest bit first, random bit",
 )
-"""A random byte begins at a multiple of 8 bits after the first pixel. A random bit does not."""
+"""A random byte begins at a multiple of 8 bits after the first pixel. A random bit does not.
+
+Texts are in plane 0 of all three channels when the name does not say otherwise.
+"""
 TEXT_KINDS = (
     "prose",
     "short messages",
@@ -202,31 +217,40 @@ def hide_data(rgb: np.ndarray, case: Hidden, sha256: str, block: bytes = b"") ->
     return result
 
 
+CHANNELS = {"red": "R", "green": "G", "blue": "BGR"}
+PLANES = {"planes 1 and 0": (1, 0), "plane 1": (1,), "plane 2": (2,), "plane 5": (5,)}
+
+
 def hide_text(
     rgb: np.ndarray, data: bytes, position: str, chance: np.random.Generator
 ) -> np.ndarray | None:
     """A copy of the picture with a text in it, or None when it does not fit."""
-    bits = np.unpackbits(np.frombuffer(data, np.uint8))
-    places = _places(
-        rgb.shape,
-        "R" if position.startswith("red") else "RGB",
-        columns=position.startswith("columns"),
-    )
-    free = len(places) - len(bits)
-    if free < 64 or (position == "every 5th value" and len(bits) * 5 > len(places)):
+    order = "little" if position.startswith("lowest bit first") else "big"
+    bits = np.unpackbits(np.frombuffer(data, np.uint8), bitorder=order)
+    channels = CHANNELS.get(position.split()[0], "RGB")
+    places = _places(rgb.shape, channels, columns=position.startswith("columns"))
+    planes = next((planes for name, planes in PLANES.items() if name in position), (0,))
+    # The bits of this layout in their order. Every value holds one bit for each plane.
+    numbers = np.arange(len(places) * len(planes))
+    free = len(numbers) - len(bits)
+    if free < 64 or (position == "every 5th value" and len(bits) * 5 > len(numbers)):
         return None
     if position == "every 5th value":
-        places = places[::5]
+        numbers = numbers[::5]
     elif position == "scattered":
-        places = chance.choice(places, len(bits), replace=False)
+        numbers = chance.choice(numbers, len(bits), replace=False)
     elif position == "up to the last pixel":
-        places = places[free:]
-    elif position == "random bit":
-        places = places[int(chance.integers(0, free // 8)) * 8 + int(chance.integers(1, 8)) :]
+        numbers = numbers[free:]
+    elif position.endswith("random bit"):
+        numbers = numbers[int(chance.integers(0, free // 8)) * 8 + int(chance.integers(1, 8)) :]
     elif position.endswith("random byte"):
-        places = places[int(chance.integers(1, free // 8 + 1)) * 8 :]
+        numbers = numbers[int(chance.integers(1, free // 8 + 1)) * 8 :]
+    numbers = numbers[: len(bits)]
     result = rgb.copy()
-    _put(result.reshape(-1), places, (2,) if position.startswith("plane 2") else (0,), bits)
+    for number, plane in enumerate(planes):
+        mine = numbers % len(planes) == number
+        where = places[numbers[mine] // len(planes)]
+        _put(result.reshape(-1), where, (plane,), bits[mine])
     return result
 
 
@@ -248,26 +272,51 @@ def _tests(rgb: np.ndarray) -> dict[str, Any]:
     return {**_marks(findings), "seconds": time.perf_counter() - started}
 
 
+PIECE = 8
+"""A reported text that shares no piece of this many bytes with the hidden one is wrong."""
+
+
+def _holds(text: bytes, data: bytes, size: int) -> bool:
+    """Whether a text contains any piece of the hidden data with this size."""
+    return any(data[start : start + size] in text for start in range(len(data) - size + 1))
+
+
 def _search(image: LoadedImage, data: bytes = b"") -> dict[str, Any]:
-    """What the search for readable data reports, and whether it is the hidden text."""
+    """What the searches for readable data report, and whether it is the hidden text.
+
+    The same rule applies to every version. Random readable characters can stand in front of a
+    hidden text, so a text counts as found when at least half of it is reported in one piece.
+    """
     started = time.perf_counter()
     hits = search(image)
     seconds = time.perf_counter() - started
-    found = whole = False
-    for hit in hits:
-        if data and hit.content.kind == "text":
-            read = RawReader(image, hit.layout).read(hit.offset, len(data))
-            found |= read[:64] == data[:64]
-            whole |= read == data
-    return {
-        "reported": [hit.content.kind for hit in hits],
-        "found": found,
-        "whole": whole,
+    started = time.perf_counter()
+    elsewhere = search_text(image, hits) if search_text else ()
+    row = {
+        "reported": [hit.content.kind for hit in (*hits, *elsewhere)],
+        "elsewhere": len(elsewhere),
+        "wrong": [],
+        "found": False,
+        "whole": False,
+        "exact": False,
         "search_seconds": seconds,
+        "elsewhere_seconds": time.perf_counter() - started,
     }
+    for hit in (*hits, *elsewhere):
+        if hit.content.kind != "text":
+            continue
+        length = min(hit.content.length or config.MAX_RAW_BYTES, config.MAX_RAW_BYTES)
+        text = RawReader(image, hit.layout).read(hit.offset, max(length, len(data)))
+        row["found"] |= bool(data) and _holds(text, data, (len(data) + 1) // 2)
+        row["whole"] |= bool(data) and data in text
+        row["exact"] |= bool(data) and text.startswith(data[:64])
+        if not data or not _holds(text, data, PIECE):
+            row["wrong"].append(describe_layout(hit.layout))
+    return row
 
 
-Job = tuple[Path, str, catalog.Item, View, list[int], list[tuple[int, int]]]
+Job = tuple[Path, str, catalog.Item, View, list[int], list[tuple[int, int]], bool]
+"""Pictures, set, picture, category, numbers of the cases, texts, and whether pixel tests run."""
 
 
 def _prepare(folder: Path, item: catalog.Item, view: View) -> np.ndarray:
@@ -281,12 +330,20 @@ def _prepare(folder: Path, item: catalog.Item, view: View) -> np.ndarray:
 
 
 def _examine(job: Job) -> list[dict[str, Any]]:
-    folder, chosen, item, view, cases, written = job
+    folder, chosen, item, view, cases, written, tested = job
+
+    def tests(picture: np.ndarray) -> dict[str, Any]:
+        return _tests(picture) if tested else {}
+
     common = {"image": item.sha256, "category": view.name}
     if view.name == PALETTE_FILES:
         image = load_png(catalog.read(folder, item))
+        if not tested:
+            row = {**common, "case": None, "pixels": int(image.rgb.size // 3)}
+            return [{**row, **_search(image)}]
         found = analyze(image)
         kinds = [hit.content.kind for hit in found.layouts]
+        kinds += [hit.content.kind for hit in getattr(found, "texts", ())]
         return [
             {
                 **common,
@@ -299,15 +356,15 @@ def _examine(job: Job) -> list[dict[str, Any]]:
         ]
     rgb = _prepare(folder, item, view)
     pixels = rgb.shape[0] * rgb.shape[1]
-    rows = [{**common, "case": None, "pixels": pixels, **_tests(rgb), **_search(as_image(rgb))}]
-    clean = "anomaly" in rows[0]["levels"].values()
+    rows = [{**common, "case": None, "pixels": pixels, **tests(rgb), **_search(as_image(rgb))}]
+    clean = "anomaly" in rows[0].get("levels", {}).values()
     for number in cases:
         case = HIDDEN[number]
         if case.size(pixels) < SMALLEST:
             continue
         block = texts.excerpt(folder, chosen, "prose", case.block, number) if case.text else b""
         changed = hide_data(rgb, case, item.sha256, block)
-        row = {**common, "case": number, "pixels": pixels, "before": clean, **_tests(changed)}
+        row = {**common, "case": number, "pixels": pixels, "before": clean, **tests(changed)}
         rows.append({**row, **_search(as_image(changed), block)})
     for number, sample in written:
         kind, length, position = TEXTS[number]
@@ -319,7 +376,7 @@ def _examine(job: Job) -> list[dict[str, Any]]:
         row = {**common, "text": number, "pixels": pixels, "before": clean}
         row |= _search(as_image(changed), data)
         if length == TEXT_LENGTHS[-1]:
-            row |= _tests(changed)
+            row |= tests(changed)
         rows.append(row)
     return rows
 
@@ -334,14 +391,14 @@ def _mixed(items: list[catalog.Item], view: View) -> list[catalog.Item]:
     )
 
 
-def jobs(folder: Path, chosen: str, per_case: int, per_text: int) -> list[Job]:
+def jobs(folder: Path, chosen: str, per_case: int, per_text: int, tested: bool = True) -> list[Job]:
     """Each case takes `per_case` pictures of every category, and each text `per_text` in all."""
     items = [item for item in catalog.catalog()[1] if item.set == chosen]
     plan: list[Job] = []
     groups: list[list[Job]] = []
     for view in CATEGORIES:
         members = [
-            (folder, chosen, item, view, [], [])
+            (folder, chosen, item, view, [], [], tested)
             for item in _mixed([item for item in items if item.group == view.group], view)
         ]
         if members:
@@ -356,7 +413,9 @@ def jobs(folder: Path, chosen: str, per_case: int, per_text: int) -> list[Job]:
             place = (number * per_text + step) // len(groups)
             members[place % len(members)][5].append((number, step))
     view = View(PALETTE_FILES, "palette", 0)
-    plan += [(folder, chosen, item, view, [], []) for item in items if item.group == "palette"]
+    plan += [
+        (folder, chosen, item, view, [], [], tested) for item in items if item.group == "palette"
+    ]
     # Long jobs first keep every processor busy until the end.
     return sorted(plan, key=lambda job: -len(job[4]) * 2 - len(job[5]))
 
@@ -375,12 +434,19 @@ def surroundings() -> dict[str, Any]:
 
 
 def run(
-    folder: Path, chosen: str, per_case: int, per_text: int, output: Path, workers: int | None
+    folder: Path,
+    chosen: str,
+    per_case: int,
+    per_text: int,
+    output: Path,
+    workers: int | None,
+    tested: bool = True,
 ) -> None:
-    todo = jobs(folder, chosen, per_case, per_text)
+    todo = jobs(folder, chosen, per_case, per_text, tested)
     started = time.monotonic()
     with gzip.open(output, "wt", encoding="utf-8") as file:
         header = {"set": chosen, "per_case": per_case, "per_text": per_text, "kind": "evaluate"}
+        header["pixel_tests"] = tested
         file.write(json.dumps({**header, **origin(), **surroundings()}) + "\n")
         with ProcessPoolExecutor(workers) as pool:
             for done, rows in enumerate(pool.map(_examine, todo, chunksize=2), 1):
