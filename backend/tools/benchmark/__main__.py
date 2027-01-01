@@ -25,6 +25,8 @@ _use_engine()
 from . import __doc__ as description  # noqa: E402
 from . import catalog, layouts, report, run, texts  # noqa: E402
 
+NEW_SETS = ("validation-4", "test-4")
+
 
 def main() -> None:
     parser = argparse.ArgumentParser(
@@ -33,7 +35,7 @@ def main() -> None:
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     commands = parser.add_subparsers(dest="command", required=True)
-    fetch = commands.add_parser("fetch", help="download images and texts, about 10 GB in all")
+    fetch = commands.add_parser("fetch", help="download images and texts, about 15 GB in all")
     fetch.add_argument("folder", type=Path)
     fetch.add_argument("--set", choices=catalog.SETS, action="append", help="only this set")
     measure = commands.add_parser("run", help="measure one set of images")
@@ -49,6 +51,20 @@ def main() -> None:
     written.add_argument("--per-analysis", type=int, default=0, help="also with all tests")
     written.add_argument("--output", type=Path, required=True)
     written.add_argument("--workers", type=int)
+    classes = commands.add_parser("evaluate", help="separate kinds of hidden data and pictures")
+    classes.add_argument("folder", type=Path)
+    classes.add_argument("--set", choices=NEW_SETS, default="validation-4")
+    classes.add_argument("--per-case", type=int, default=15, help="pictures per case and category")
+    classes.add_argument("--per-text", type=int, default=20, help="pictures per text, in all")
+    classes.add_argument("--output", type=Path, required=True)
+    classes.add_argument("--workers", type=int)
+    checked = commands.add_parser("audit", help="check that the sets have nothing in common")
+    checked.add_argument("folder", type=Path)
+    checked.add_argument("--set", choices=catalog.SETS, action="append", help="compare this set")
+    checked.add_argument("--workers", type=int)
+    timed = commands.add_parser("performance", help="time and memory at several sizes, on Linux")
+    timed.add_argument("folder", type=Path)
+    timed.add_argument("--set", choices=catalog.SETS, default="validation-4")
     against = commands.add_parser("compare-texts", help="two saved results of `texts`")
     against.add_argument("old", type=Path)
     against.add_argument("new", type=Path)
@@ -78,6 +94,26 @@ def main() -> None:
             options.output,
             options.workers,
         )
+    elif options.command == "evaluate":
+        # Versions before 1.5.0 do not have every part that this command measures.
+        from . import evaluate
+
+        evaluate.run(
+            options.folder,
+            options.set,
+            options.per_case,
+            options.per_text,
+            options.output,
+            options.workers,
+        )
+    elif options.command == "audit":
+        from . import audit
+
+        print(audit.audit(options.folder, options.set or NEW_SETS, options.workers))
+    elif options.command == "performance":
+        from . import performance
+
+        print(performance.performance(options.folder, options.set))
     elif options.command == "compare-texts":
         print(texts.compare(*(run.read(path)[1] for path in (options.old, options.new))))
     elif options.command == "rates":
@@ -90,6 +126,8 @@ def main() -> None:
     elif options.command == "report":
         header, rows = run.read(options.results)
         render = texts.render if "per_analysis" in header else report.render
+        if header.get("kind") == "evaluate":
+            from .evaluate_report import render
         print(render(header, rows))
     else:
         print("| Megapixels | Seconds | Extra memory at the peak |\n| --- | --- | --- |")
