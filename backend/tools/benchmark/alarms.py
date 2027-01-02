@@ -25,14 +25,11 @@ from typing import Any
 import numpy as np
 from PIL import Image
 
-from stegomine.analysis.colors import check_colors
-from stegomine.analysis.findings import statistical_findings
-from stegomine.analysis.statistics import measure
-
 from . import catalog, evaluate
 from .cases import load, random
 from .evaluate import LATTICE, ORDER, PIECES, PLACES, RANDOM_START, Hidden
 from .metrics import Rate, f1, precision, rate
+from .pixels import pixel_findings
 from .report import _percent, _table
 from .run import HALF_MEGAPIXEL, View, origin
 
@@ -220,7 +217,7 @@ def places(rgb: np.ndarray) -> list[list[Any]]:
     """Every alarm as test, plane, channels, first row and last row."""
     found = []
     height = len(rgb)
-    for finding in statistical_findings(measure(rgb), check_colors(rgb), *_pictures(rgb)):
+    for finding in pixel_findings(rgb):
         if finding.level != "anomaly":
             continue
         if not finding.places:
@@ -231,11 +228,6 @@ def places(rgb: np.ndarray) -> list[list[Any]]:
             end = height if place.end is None else place.end * height
             found.append([finding.id, place.plane, "".join(place.channels), start, end])
     return found
-
-
-def _pictures(rgb: np.ndarray) -> tuple[np.ndarray, ...]:
-    """From 1.6.0 on, the findings also need the picture itself."""
-    return (rgb,) if statistical_findings.__code__.co_argcount > 2 else ()
 
 
 def _rows(before: np.ndarray, after: np.ndarray) -> dict[str, tuple[int, int]]:
@@ -346,6 +338,19 @@ def genuine(row: dict[str, Any], clean: list[list[Any]]) -> set[tuple[str, int, 
     }
 
 
+def right_plane(row: dict[str, Any], clean: list[list[Any]]) -> bool:
+    """Whether an alarm names a plane and channel with data, in any rows.
+
+    It does not count when the same test named this plane in the unchanged picture, too.
+    """
+    case = CASES[row["case"]]
+    before = {(test, plane) for test, plane, *_ in clean}
+    return any(
+        plane in case.planes and (test, plane) not in before and set(channels) & set(row["rows"])
+        for test, plane, channels, *_ in row["alarms"]
+    )
+
+
 Pair = tuple[dict[str, Any], dict[str, Any], bool, bool]
 """The row of both versions, and whether the older and the newer one have a genuine find."""
 
@@ -364,6 +369,21 @@ def pairs(old: list[dict[str, Any]], new: list[dict[str, Any]]) -> list[Pair]:
         found = genuine(first, clean)
         named = {(t, p, name) for t, p, channels, *_ in second["alarms"] for name in channels}
         result.append((first, second, bool(found), bool(found & named)))
+    return result
+
+
+def located(old: list[dict[str, Any]], new: list[dict[str, Any]]) -> dict[str, list[list[bool]]]:
+    """For each category and picture with data, whether each version names the right place.
+
+    Both versions are compared with the alarms of the older one in the unchanged picture.
+    """
+    result: dict[str, list[list[bool]]] = defaultdict(list)
+    clean: list[list[Any]] = []
+    for first, second in zip(old, new, strict=True):
+        if first["case"] is None:
+            clean = first["alarms"]
+        else:
+            result[first["category"]].append([right_plane(row, clean) for row in (first, second)])
     return result
 
 
@@ -444,6 +464,13 @@ def compare(old: list[dict[str, Any]], new: list[dict[str, Any]]) -> str:
         head += [f"Recall, {version}", f"Precision, {version}", f"F1, {version}"]
         head.append(f"Missed, {version}")
     lines += _table([*head, "Recall at most 1 point lower"], scores)
+    lines += ["## Recall: an alarm that names the right plane and channel, in any rows", ""]
+    body = []
+    for name, found in located(old, new).items():
+        parts = [rate(found, lambda entry, n=n: entry[n]) for n in (0, 1)]
+        passed = parts[1].value >= parts[0].value - LESS_RECALL
+        body.append([name, *map(str, parts), _word(passed)])
+    lines += _table(["Category", "Older", "Newer", "At most 1 point lower"], body)
     groups = {
         "Kind of data": _kind,
         "Hidden bytes": _size,

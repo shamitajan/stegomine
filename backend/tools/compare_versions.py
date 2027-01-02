@@ -56,7 +56,9 @@ def one(job):
     channels = measure(rgb)
     figures = [asdict(item) for item in channels]
     # Later versions add fields to a finding, so only the verdict and its figures count.
-    found = statistical_findings(channels, check_colors(rgb))
+    # From 1.6.0 on, the findings also need the picture itself.
+    picture = (rgb,) if statistical_findings.__code__.co_argcount > 2 else ()
+    found = statistical_findings(channels, check_colors(rgb), *picture)
     verdicts = [(item.id, item.level, item.measured) for item in found]
     return [hashlib.sha256(json.dumps(part).encode()).hexdigest() for part in (figures, verdicts)]
 

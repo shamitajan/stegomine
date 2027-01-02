@@ -30,10 +30,7 @@ import numpy as np
 
 from stegomine import config
 from stegomine.analysis.analyze import analyze
-from stegomine.analysis.colors import check_colors
-from stegomine.analysis.findings import statistical_findings
 from stegomine.analysis.layouts import describe_layout, search
-from stegomine.analysis.statistics import measure
 from stegomine.core.image import LoadedImage, load_png
 from stegomine.stego.raw import RawReader
 
@@ -45,6 +42,7 @@ except ImportError:
 
 from . import catalog, texts
 from .cases import Case, hide, load, random
+from .pixels import pixel_findings
 from .run import HALF_MEGAPIXEL, View, origin
 
 CATEGORIES = (
@@ -268,7 +266,7 @@ def _marks(findings: tuple) -> dict[str, Any]:
 
 def _tests(rgb: np.ndarray) -> dict[str, Any]:
     started = time.perf_counter()
-    findings = statistical_findings(measure(rgb), check_colors(rgb))
+    findings = pixel_findings(rgb)
     return {**_marks(findings), "seconds": time.perf_counter() - started}
 
 

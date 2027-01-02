@@ -12,12 +12,9 @@ from pathlib import Path
 
 import numpy as np
 
-from stegomine.analysis.colors import check_colors
-from stegomine.analysis.findings import statistical_findings
-from stegomine.analysis.statistics import measure
-
 from . import catalog
 from .cases import Case, hide, load
+from .pixels import pixel_findings
 
 SEED = 20270103
 PIXELS = 512_000
@@ -80,7 +77,7 @@ def fitting(pixels: np.ndarray) -> float:
 
 def _alarms(pixels: np.ndarray) -> tuple[bool, list[int]]:
     """Whether a pixel test reports an anomaly, and the planes that it names."""
-    found = statistical_findings(measure(pixels), check_colors(pixels))
+    found = pixel_findings(pixels)
     found = [finding for finding in found if finding.level == "anomaly"]
     return bool(found), sorted({place.plane for finding in found for place in finding.places})
 

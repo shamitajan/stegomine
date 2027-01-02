@@ -15,11 +15,11 @@ import numpy as np
 
 import stegomine
 from stegomine.analysis.colors import check_colors
-from stegomine.analysis.findings import statistical_findings
 from stegomine.analysis.statistics import measure
 
 from . import catalog
 from .cases import CASES, FOCUS, generated, hide, load
+from .pixels import pixel_findings
 
 HALF_MEGAPIXEL = 512_000
 
@@ -84,7 +84,7 @@ def figures(rgb: np.ndarray) -> dict[str, Any]:
     started = time.perf_counter()
     channels = measure(rgb)
     colors = check_colors(rgb)
-    findings = statistical_findings(channels, colors)
+    findings = pixel_findings(rgb, channels, colors)
     seconds = time.perf_counter() - started
     # Versions before 1.5.0 show no size.
     sizes = [size for finding in findings if (size := getattr(finding, "size", None))]

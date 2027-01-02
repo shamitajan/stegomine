@@ -21,10 +21,7 @@ from typing import Any
 
 import numpy as np
 
-from stegomine.analysis.colors import check_colors
-from stegomine.analysis.findings import statistical_findings
 from stegomine.analysis.layouts import search
-from stegomine.analysis.statistics import measure
 from stegomine.core.image import LoadedImage
 from stegomine.core.png import PngStructure
 from stegomine.stego.raw import Layout, RawReader
@@ -32,6 +29,7 @@ from stegomine.stego.raw import Layout, RawReader
 from . import catalog
 from .cases import load, random
 from .metrics import Rate, f1, precision
+from .pixels import pixel_findings
 from .run import VIEWS, View, origin
 
 LENGTHS = (12, 24, 40, 80, 200, 1000)
@@ -304,7 +302,7 @@ def _examine(job: Job) -> list[dict[str, Any]]:
                 "any": bool(kinds),
             }
             if full:
-                found = statistical_findings(measure(changed), check_colors(changed))
+                found = pixel_findings(changed)
                 row["levels"] = {finding.id: finding.level for finding in found}
             rows.append(row)
     return rows
