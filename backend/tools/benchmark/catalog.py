@@ -43,11 +43,13 @@ SETS = (
     "test-4",
     "tuning-4",
     "validation-5",
+    "validation-6",
 )
 """The first three sets served up to version 1.3.0, the next two for 1.4.0, then two for 1.5.0 and
 two for 1.6.0. A set named `test` gives one final result. After that it only serves for development.
 `tuning-4` holds kinds of pictures that the older development sets lack. `validation-5` only holds
-textures, which no set for validation had.
+textures, which no set for validation had. `validation-6` measures the checks against the picture.
+It was collected after their rules were fixed.
 All versions of one picture stay in one set, and so do all texts from one project."""
 TEXT_SETS = ("tuning", "validation-3", "test-3", "validation-4", "test-4")
 GROUPS = {

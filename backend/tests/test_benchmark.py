@@ -35,6 +35,7 @@ def test_the_image_list_is_complete_and_keeps_its_sets_apart():
     for name, groups in (
         ("tuning-4", {"pixel art", "palette", "textures"}),
         ("validation-5", {"textures"}),
+        ("validation-6", set(catalog.GROUPS) - {"textures"}),
     ):
         assert {item.group for item in items if item.set == name} == groups
     for name in catalog.SETS[3:9]:
@@ -126,7 +127,7 @@ def test_old_entries_of_the_lists_never_change():
     rows = [f"{i.set} {i.group} {i.source} {i.member} {i.sha256}" for i in items]
     first, last = rows[: ROWS_1_6["images"]], rows[ROWS_1_6["images"] :]
     assert hashlib.sha256("\n".join(first).encode()).hexdigest() == IMAGES_1_6_HASH
-    assert {row.split(" ", 1)[0] for row in last} == {"tuning-4", "validation-5"}
+    assert {row.split(" ", 1)[0] for row in last} == {"tuning-4", "validation-5", "validation-6"}
 
 
 def test_sources_of_the_new_sets_are_new_and_serve_one_set():
