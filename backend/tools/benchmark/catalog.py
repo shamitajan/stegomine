@@ -41,9 +41,13 @@ SETS = (
     "test-3",
     "validation-4",
     "test-4",
+    "tuning-4",
+    "validation-5",
 )
 """The first three sets served up to version 1.3.0, the next two for 1.4.0, then two for 1.5.0 and
 two for 1.6.0. A set named `test` gives one final result. After that it only serves for development.
+`tuning-4` holds kinds of pictures that the older development sets lack. `validation-5` only holds
+textures, which no set for validation had.
 All versions of one picture stay in one set, and so do all texts from one project."""
 TEXT_SETS = ("tuning", "validation-3", "test-3", "validation-4", "test-4")
 GROUPS = {
@@ -56,6 +60,7 @@ GROUPS = {
     "icons": "small PNG files: icons, symbols and parts of games",
     "pixel art": "pixel art and sprites of games",
     "palette": "PNG files that store a color table",
+    "textures": "textures and patterns that are made to repeat",
 }
 MAX_FILE_BYTES = 100_000_000
 # Ubuntu removes replaced packages from its archive. Launchpad keeps them.

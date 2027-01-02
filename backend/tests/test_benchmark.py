@@ -16,6 +16,9 @@ from tools.benchmark import catalog, metrics, rates, report, run
 from tools.benchmark.cases import CASES, Case, hide, load
 
 SHA = "ab" * 32
+ROWS_1_6 = {"images": 24_205, "texts": None}
+"""The lists before the sets for repeated data were added."""
+IMAGES_1_6_HASH = "aa43eabbce82d1586db217f47a5d8ddfba17ec228faef0b9f319f31957e810a9"
 OLD_IMAGES = 13_077
 OLD_IMAGES_HASH = "ebf2d62f6a223b4a7eb3f96df12fb20024df9b89c9c00a946df9947ca6a0cfce"
 OLD_TEXTS = 2_843
@@ -27,9 +30,15 @@ def test_the_image_list_is_complete_and_keeps_its_sets_apart():
     assert len({item.sha256 for item in items}) == len(items)
     assert {item.set for item in items} == set(catalog.SETS)
     assert {item.group for item in items} == set(catalog.GROUPS)
-    assert {view.group for view in run.VIEWS} == set(catalog.GROUPS)
-    for name in catalog.SETS[3:]:
-        groups = set(catalog.GROUPS)
+    # Textures were added for repeated data, which `run` does not measure.
+    assert {view.group for view in run.VIEWS} == set(catalog.GROUPS) - {"textures"}
+    for name, groups in (
+        ("tuning-4", {"pixel art", "palette", "textures"}),
+        ("validation-5", {"textures"}),
+    ):
+        assert {item.group for item in items if item.set == name} == groups
+    for name in catalog.SETS[3:9]:
+        groups = set(catalog.GROUPS) - {"textures"}
         if not name.endswith("-4"):
             groups -= {"pixel art", "palette"}
         if name.endswith("-2"):
@@ -112,7 +121,12 @@ def test_old_entries_of_the_lists_never_change():
         rows = [f"{i.set} {i.group} {i.source} {i.member} {i.sha256}" for i in items[:count]]
         assert hashlib.sha256("\n".join(rows).encode()).hexdigest() == expected
         assert not any(item.set.endswith("-4") for item in items[:count])
-        assert {item.set for item in items[count:]} == {"validation-4", "test-4"}
+        assert {item.set for item in items[count : ROWS_1_6[kind]]} == {"validation-4", "test-4"}
+    _, items = catalog.catalog()
+    rows = [f"{i.set} {i.group} {i.source} {i.member} {i.sha256}" for i in items]
+    first, last = rows[: ROWS_1_6["images"]], rows[ROWS_1_6["images"] :]
+    assert hashlib.sha256("\n".join(first).encode()).hexdigest() == IMAGES_1_6_HASH
+    assert {row.split(" ", 1)[0] for row in last} == {"tuning-4", "validation-5"}
 
 
 def test_sources_of_the_new_sets_are_new_and_serve_one_set():

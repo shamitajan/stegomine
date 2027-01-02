@@ -18,7 +18,7 @@ import stegomine
 from . import catalog
 from .run import origin
 
-SIZES = (80_000, 500_000, 1_000_000, 8_000_000, 24_000_000)
+SIZES = (80_000, 500_000, 1_000_000, 4_000_000, 8_000_000, 24_000_000)
 PICTURES = 5
 ROUNDS = 3
 CHILD = """

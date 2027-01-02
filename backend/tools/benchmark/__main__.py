@@ -59,6 +59,15 @@ def main() -> None:
     classes.add_argument("--output", type=Path, required=True)
     classes.add_argument("--workers", type=int)
     classes.add_argument("--searches", action="store_true", help="without the pixel tests")
+    again = commands.add_parser("repeats", help="hide repeated data and search for it")
+    again.add_argument("folder", type=Path)
+    again.add_argument("--set", choices=catalog.SETS, action="append", required=True)
+    again.add_argument("--per-case", type=int, default=5, help="pictures per case and category")
+    again.add_argument("--clean", type=int, default=0, help="unchanged ones per category, or all")
+    again.add_argument("--output", type=Path, required=True)
+    again.add_argument("--workers", type=int)
+    again.add_argument("--limit", type=float, help="another limit for the evidence")
+    again.add_argument("--searches", action="store_true", help="without the pixel tests")
     checked = commands.add_parser("audit", help="check that the sets have nothing in common")
     checked.add_argument("folder", type=Path)
     checked.add_argument("--set", choices=catalog.SETS, action="append", help="compare this set")
@@ -111,6 +120,19 @@ def main() -> None:
             options.workers,
             not options.searches,
         )
+    elif options.command == "repeats":
+        from . import repeats
+
+        repeats.run(
+            options.folder,
+            options.set,
+            options.per_case,
+            options.clean,
+            options.output,
+            options.workers,
+            not options.searches,
+            options.limit,
+        )
     elif options.command == "audit":
         from . import audit
 
@@ -134,6 +156,11 @@ def main() -> None:
         print(layouts.measure(options.folder, options.set, options.workers))
     elif options.command == "report":
         header, rows = run.read(options.results)
+        if header.get("kind") == "repeats":
+            from .repeats_report import render
+
+            print(render(header, rows))
+            return
         if not header.get("pixel_tests", True):
             parser.error("results without the pixel tests need compare-searches")
         render = texts.render if "per_analysis" in header else report.render

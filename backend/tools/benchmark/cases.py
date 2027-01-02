@@ -133,6 +133,13 @@ def sixteen_bits(picture: Image.Image) -> Image.Image:
     return Image.fromarray(result)
 
 
+def tiled(picture: Image.Image) -> Image.Image:
+    """A small texture next to itself until it fills a picture, as a background does."""
+    values = np.asarray(picture)
+    rows, columns = (-(-size // side) for size, side in zip((600, 800), values.shape, strict=False))
+    return Image.fromarray(np.tile(values, (rows, columns, 1))[:600, :800])
+
+
 CHANGES = {
     "resized": resized,
     "recolored": recolored,
@@ -140,6 +147,7 @@ CHANGES = {
     "32 colors, dithered": lambda picture, _: reduced_colors(picture, 32, dithered=True),
     "web colors": lambda picture, _: picture.convert("P", palette=Image.Palette.WEB).convert("RGB"),
     "16-bit color": lambda picture, _: sixteen_bits(picture),
+    "tiled": lambda picture, _: tiled(picture),
 }
 
 
