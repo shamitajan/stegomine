@@ -66,8 +66,8 @@ an **estimate**. Only data whose own checksums match is confirmed. The results a
 | **Statistical anomaly** | A measurement is unusual. This is not proof, and not a probability |
 | **Mixed signals** | Only part of the evidence points to a change. Many ordinary images give this |
 
-In a test with 5,370 ordinary images, 0.8% showed a statistical anomaly although nothing was hidden. It was 7% of the
-screenshots and 4% of the artwork, and one in five in an earlier collection of artwork. LSB matching is found in most
+In a test with 5,370 ordinary images, 0.6% showed a statistical anomaly although nothing was hidden. It was 4% of the
+screenshots and 3% of the artwork, and one in five in an earlier collection of artwork. LSB matching is found in most
 photographs that came unchanged from a JPEG file, and practically never after resizing or recoloring.
 Small scattered payloads are usually missed elsewhere.
 

@@ -225,11 +225,12 @@ cause a finding. The findings above use the more exact estimate of replaced bits
 
 ## Evaluation
 
-In a test with 5,370 ordinary images made from 2,211 pictures, 0.8% showed a statistical anomaly although
-nothing was hidden. Screenshots had 7.1% and artwork 4.1%. With other pictures, the same rules gave 1.2%, and 21.7% in
+In a test with 5,370 ordinary images made from 2,211 pictures, 0.6% showed a statistical anomaly although
+nothing was hidden. Screenshots had 3.8% and artwork 3.1%. In 1.5.0 these rates were 0.8%, 7.1% and 4.1%. The checks against the
+picture were chosen with these pictures, too, so new ones can give a higher rate. With other pictures, 1.5.0 gave 1.2%, and 21.7% in
 artwork, so the rate depends much on the collection. LSB matching with 1% of the values was found in 98% to 100% of the
 photographs that came unchanged from a JPEG file, and in none of those that were resized, recolored or reduced. The rules
-were fixed before these pictures were measured.
+of 1.5.0 were fixed before these pictures were measured.
 
 [Detection benchmark](benchmark.md) has the full results, the method and the weak groups.
 
