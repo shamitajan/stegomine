@@ -15,7 +15,18 @@
 - A layout can skip up to 7 bits before its first byte, in Extract and as `skip_bits` in the API. New: `raw/search-text`, and
   `texts` in the analysis and the JSON report
 
+- **Repeated bits:** the analysis and Extract now find data that is stored more than once, also when it is encrypted or compressed. They
+  show the channels, the bit plane, the length and number of copies, and the pixels where they start and end. Repeated bits do
+  not prove hidden data: watermarks, copied parts and editing programs can leave them too
+- **Measured on pictures that made no rule:** 88% of repeated blocks of 64 bytes or more are found, at least 99% in photographs, 77%
+  in screenshots and 50% to 71% in clip art, pixel art, palette images and web colors. None of 6,760 unchanged pictures had a wrong find. Data that is stored once,
+  scattered data and regular gaps are not found. See [Repeated data](docs/benchmark-1.6.0-repeats.md)
+- The analysis takes 0.08 to 0.2 s more at 1 megapixel and 2.3 s more at 24. New in the API: `raw/search-repeats`, and `repeats` in the
+  analysis and the JSON report. All other results stay the same
+
 ### Benchmark
+- **Repeated data:** the command `repeats` hides 49 kinds of repeated data and also measures nine kinds of pictures that repeat by nature.
+  New sets: `tuning-4` with pixel art, palette images and textures, and `validation-5` with textures
 - **Two new sets:** `validation-4` for checking new rules and `test-4`, which stays unmeasured until the next rules are fixed. Pixel
   art and palette images are new groups, and photographs are also measured in 16-bit color and with few colors
 - **Separate classes:** `python -m tools.benchmark evaluate` measures data in order, scattered data, repeated data, LSB

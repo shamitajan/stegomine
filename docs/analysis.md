@@ -357,6 +357,10 @@ value, and data in the transparency channel or in planes 5 to 7. Blocks under 64
 colors and areas of one color are found less often. Damaged copies are found as long as rows of more than 64 bits are left
 unchanged.
 
+**Results.** On pictures that made no rule, 88.3% of repeated blocks of 64 bytes or more were found: at least 99.4% in photographs, 94.1% in
+artwork, 76.7% in screenshots, 71.0% in clip art and 50.0% in dithered pictures with web colors. None of 6,760 unchanged pictures had a wrong find. In
+pictures with 16-bit color that hold data stored once, 2.2% wrongly showed repetition. See [Repeated data](benchmark-1.6.0-repeats.md).
+
 ## File contents
 
 The PNG structure is listed section by section. Text, Exif, time, gamma, color profile name and

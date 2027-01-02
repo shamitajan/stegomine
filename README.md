@@ -73,9 +73,11 @@ Small scattered payloads are usually missed elsewhere.
 
 Unencrypted text, code and JSON of 24 characters or more was found in 96% to 100% of the tests, when it starts at the
 first pixel in one of the searched layouts. At any other position, text of 40 characters or more was found in 99%, which
-versions up to 1.5.0 cannot do. Scattered text and encrypted data are not found.
+versions up to 1.5.0 cannot do. Scattered text is not found. Data that is stored several times is found even when it is encrypted: in
+99% of the photographs, but only in 77% of the screenshots and less in pictures with few colors. Such repetition does not
+prove hidden data, and encrypted data that is stored once is not recognized.
 An ordinary result never means that hidden data cannot be found. See the
-[full results](docs/benchmark.md) and [text at any position](docs/benchmark-1.6.0-text.md).
+[full results](docs/benchmark.md), [text at any position](docs/benchmark-1.6.0-text.md) and [repeated data](docs/benchmark-1.6.0-repeats.md).
 
 ## Install and run
 
