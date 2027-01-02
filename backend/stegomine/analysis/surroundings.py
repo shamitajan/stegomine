@@ -95,16 +95,18 @@ def least_difference(share: float) -> float:
 def _compare(key: np.ndarray, bit: np.ndarray) -> tuple[_Difference, _Difference]:
     """Group pixels by key. The second result counts large groups less."""
     joined = np.sort((key * _MIX) & ~np.uint32(1) | bit)
-    if not len(joined):
+    if len(joined) < 2:
         return _NOTHING, _NOTHING
-    group = joined >> 1
-    starts = np.r_[0, np.flatnonzero(group[1:] != group[:-1]) + 1]
-    sizes = np.diff(np.r_[starts, len(joined)])
-    ones = np.add.reduceat(joined & 1, starts, dtype=np.int64)
-    several = sizes > 1
-    sizes, ones = sizes[several].astype(float), ones[several].astype(float)
-    if not len(sizes):
+    # Most groups often hold a single pixel, so only the others are looked up.
+    same = (joined[1:] ^ joined[:-1]) < 2
+    starts = np.flatnonzero(np.r_[same[0], same[1:] & ~same[:-1]])
+    if not len(starts):
         return _NOTHING, _NOTHING
+    ends = np.flatnonzero(np.r_[same[:-1] & ~same[1:], same[-1]]) + 1
+    sizes = (ends - starts + 1).astype(float)
+    so_far = np.cumsum(joined & 1, dtype=np.uint32)
+    ones = so_far[ends] - so_far[starts] + (joined[starts] & 1)
+    ones = ones.astype(float)
     differ = 2 * ones * (sizes - ones) / (sizes * (sizes - 1))
     results = []
     for weight in (sizes, np.minimum(sizes, GROUP_CAP)):
@@ -143,6 +145,15 @@ def _blocks(start: int, end: int, width: int) -> list[tuple[int, int]]:
     return [(int(first), int(first) + BLOCK) for first in starts]
 
 
+def _pieces(blocks: list[tuple[int, int]]) -> list[tuple[int, int]]:
+    """Few rows at a time are faster, because they fit into the cache of the processor."""
+    return [
+        (first, min(first + BLOCK, end))
+        for start, end in blocks
+        for first in range(start, end, BLOCK)
+    ]
+
+
 @dataclass(frozen=True)
 class _Pixels:
     """The pixels of a place, without those at the edge of the picture."""
@@ -160,14 +171,15 @@ class _Pixels:
 
 
 def _position(rows: np.ndarray, columns: np.ndarray, side: int) -> np.ndarray:
-    place = (rows % side)[:, None] * side + columns % side
-    return (place.astype(np.uint32) * np.uint32(0xD1342545)).ravel()
+    down, across = (rows % side * side).astype(np.uint32), (columns % side).astype(np.uint32)
+    step = np.uint32(0xD1342545)
+    return ((down * step)[:, None] + across * step).ravel()
 
 
 def _pixels(values: np.ndarray, plane: int, start: int, end: int) -> _Pixels:
     height, width = values.shape
     parts = []
-    for first, last in _blocks(max(1, start), min(height - 1, end), width):
+    for first, last in _pieces(_blocks(max(1, start), min(height - 1, end), width)):
         higher = (values[first - 1 : last + 1] >> (plane + 1)).astype(np.uint32)
         middle = higher[1:-1, 1:-1]
         around = np.zeros(middle.shape, np.uint32)
@@ -231,6 +243,7 @@ class Picture:
         self._rgb = rgb
         self._planes = {spot.plane for spot in spots}
         self._histograms: dict[int, list[np.ndarray]] = {}
+        self._compared: dict[tuple[int, ...], tuple[_Difference, _Difference]] = {}
         # Only the last place, because its pixels take much memory.
         self._place: tuple[tuple[int, ...], _Pixels] | None = None
 
@@ -297,21 +310,32 @@ class Picture:
         limit = ENOUGH * least_difference(spot.share)
         if max(1, start + trim) >= min(len(self._rgb) - 1, end - trim):
             return False
-        pixels = self._pixels(spot.channel, spot.plane, start + trim, end - trim)
         # Quick keys come first, and one clear contradiction is enough.
-        keys = (
-            lambda: (pixels.value + np.uint32(1), pixels.bit),
-            lambda: (pixels.around, pixels.bit),
-            lambda: (pixels.around[pixels.uneven], pixels.bit[pixels.uneven]),
-            lambda: (pixels.around + pixels.small, pixels.bit),
-        )
         return any(
             result.pixels >= LEAST_PIXELS
             and result.groups >= LEAST_GROUPS
             and result.value + ERRORS * result.error < limit
-            for key in keys
-            for result in _compare(*key())
+            for number in range(4)
+            for result in self._compare(spot.channel, spot.plane, start + trim, end - trim, number)
         )
+
+    def _compare(
+        self, channel: int, plane: int, start: int, end: int, number: int
+    ) -> tuple[_Difference, _Difference]:
+        """One of four ways to group the pixels. Several tests often name the same place."""
+        key = channel, plane, start, end, number
+        if key not in self._compared:
+            pixels, bit = self._pixels(channel, plane, start, end), None
+            if number == 0:
+                group = pixels.value + np.uint32(1)
+            elif number == 1:
+                group = pixels.around
+            elif number == 2:
+                group, bit = pixels.around[pixels.uneven], pixels.bit[pixels.uneven]
+            else:
+                group = pixels.around + pixels.small
+            self._compared[key] = _compare(group, pixels.bit if bit is None else bit)
+        return self._compared[key]
 
     def _dithered(self, spot: Spot, planes: list[float], start: int, end: int) -> bool:
         """Whether the plane is the lowest one that holds a picture made by ordered dithering."""
@@ -325,6 +349,6 @@ class Picture:
         if filled >= FILLED_BANDS or max(1, start) >= min(len(self._rgb) - 1, end):
             return False
         pixels = self._pixels(spot.channel, spot.plane, start, end)
-        without = _compare(pixels.around, pixels.bit)[0]
+        without = self._compare(spot.channel, spot.plane, start, end, 1)[0]
         known = _compare(pixels.around + pixels.large, pixels.bit)[0]
         return known.value < PATTERN_HELP * without.value
