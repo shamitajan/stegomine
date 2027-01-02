@@ -25,6 +25,12 @@ import numpy as np
 
 Reason = Literal["filled", "same", "dithering"]
 
+COMPARE_SURROUNDINGS = False
+"""Whether the second check of the list above is used.
+
+It is switched off: one of 4,181 finds with half of the places or more was lost in `validation-4`,
+and the limit was none.
+"""
 MOST_PIXELS = 1_000_000
 """Larger places are read in blocks of rows that are spread evenly."""
 BLOCK = 64
@@ -301,7 +307,8 @@ class Picture:
             return "filled" if planes[spot.plane] == 0 else None
         others = [planes[plane] for plane in range(FILL_PLANES) if plane != spot.plane]
         # Something changed a plane that the others decide, which speaks for the alarm.
-        if min(others) >= FILLED and not self._few_colors and self._alike(spot, start, end):
+        comparable = COMPARE_SURROUNDINGS and min(others) >= FILLED and not self._few_colors
+        if comparable and self._alike(spot, start, end):
             return "same"
         return "dithering" if self._dithered(spot, planes, start, end) else None
 

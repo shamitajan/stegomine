@@ -7,12 +7,20 @@ import pytest
 from conftest import photo, png_bytes
 
 from stegomine.analysis import findings as rules
+from stegomine.analysis import surroundings
 from stegomine.analysis.analyze import analyze
 from stegomine.analysis.colors import check_colors
 from stegomine.analysis.findings import Finding, Place, statistical_findings
 from stegomine.analysis.statistics import measure
 from stegomine.analysis.surroundings import MOST_PIXELS, Picture, Spot, _blocks, least_difference
 from stegomine.core.image import load_png
+
+
+@pytest.fixture(autouse=True)
+def every_check(monkeypatch):
+    """The comparison of surroundings is switched off in the application, and still tested."""
+    monkeypatch.setattr(surroundings, "COMPARE_SURROUNDINGS", True)
+
 
 BAYER = np.array([[0]])
 for _ in range(3):
@@ -93,6 +101,14 @@ def test_random_bits_in_a_smooth_picture_are_kept(plane, share):
 
 def test_an_untouched_smooth_picture_contradicts_an_alarm():
     assert reason(scenery(), 3, share=0.5) == "same"
+
+
+def test_the_comparison_of_surroundings_is_switched_off(monkeypatch):
+    monkeypatch.undo()
+    assert not surroundings.COMPARE_SURROUNDINGS
+    assert reason(scenery(), 3, share=0.5) is None
+    assert reason(filled(scenery()), 0) == "filled"
+    assert reason(dithered(photo(height=480, width=640)), 0) == "filled"
 
 
 def test_rows_are_looked_at_alone():
@@ -178,7 +194,7 @@ def test_an_alarm_of_16_bit_color_becomes_mixed():
     (after,) = rules._against_the_picture([alarm], channels, pixels)
     assert after.level == "mixed"
     assert after.places == ()
-    assert after.contradicted_by == (rules.SAME_SURROUNDINGS,)
+    assert after.contradicted_by == (rules.HIGHER_BITS,)
     assert "higher bits of each pixel decide" in after.measured
 
 

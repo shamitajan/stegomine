@@ -46,6 +46,7 @@ PAIRS_TITLE = "Estimated LSB replacement (sample pairs)"
 COLORS_TITLE = "Colors that JPEG cannot produce"
 REPEATED_TITLE = "Repeated bits"
 FLAT_AREAS, FEW_COLORS = "Areas of one color", "Number of different colors"
+HIGHER_BITS = "Bits that follow from higher bits"
 SAME_SURROUNDINGS, DITHERING = "Pixels with the same surroundings", "Ordered dithering"
 
 CHI_THRESHOLD = 0.95
@@ -882,7 +883,7 @@ def _with_evidence(
 
 CHECKED = ("replaced_bits", "data_in_order", "chi_square", "sample_pairs")
 AGAINST: dict[Reason, tuple[str, str]] = {
-    "filled": (SAME_SURROUNDINGS, "the higher bits of each pixel decide the bits there"),
+    "filled": (HIGHER_BITS, "the higher bits of each pixel decide the bits there"),
     "same": (SAME_SURROUNDINGS, "pixels with the same surroundings have the same bits there"),
     "dithering": (DITHERING, "the bits there follow a dithering pattern"),
 }
