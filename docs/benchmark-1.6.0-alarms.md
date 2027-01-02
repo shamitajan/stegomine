@@ -4,7 +4,8 @@ Every alarm of the pixel tests is now checked against the picture itself. Bits t
 data. [Analysis methods](analysis.md#bits-that-follow-from-the-picture) describes the rules. "Before" is commit 8f9ab52, the same program without them.
 
 There are three checks: **filled planes**, **ordered dithering** and the **comparison of surroundings**. All three were measured. The third one
-then lost one large payload, and the plan said that such a check is switched off. So the program uses the first two at present.
+then lost one large payload, and the plan said that such a check is switched off. So the program uses the first two. This is
+the accepted state, see [the decision](#decision).
 
 | Set `validation-6`: 3,758 unchanged pictures, 18,682 with data | Before | All three checks | As the program is now |
 | --- | --- | --- | --- |
@@ -353,12 +354,21 @@ Single differences without a cause reach 0.2 s at 4 megapixels and 0.8 s at 8 an
 the version before differs a little from run to run for the same reason. About 14 MB of the difference is OpenCV, which the
 application loads anyway.
 
+## Decision
+
+On 2 January 2027 the comparison of surroundings was decided to stay switched off, and this state was accepted with its documented limits.
+
+- **Reason:** fewer false alarms on screenshots, 28 instead of 55 of 1,104, do not justify losing 106 instead of 39 of 28,936 genuine finds,
+  particularly because one of the additional lost finds is large.
+- **Accepted although missed:** 16-bit color has 4.5% false alarms on `validation-6` and 3.8% on `validation-4`, and the target was 3%.
+- **Accepted although missed:** screenshots do not improve. They have 4.5% false alarms on `validation-6` before and now, and the target was a third fewer.
+
 ## Limits
 
 - **16-bit color:** 4.5% of the unchanged pictures still raise a false alarm, and the limit was 3%. 10 of the 18 come from FFmpeg
   with 5-5-5 bits. In 14 of them the alarm is about planes 2 to 5, the lowest ones that hold the picture, and 3 come from the test for
   colors that JPEG cannot produce, which the new checks do not cover.
-- **Screenshots** have as many false alarms as before while the comparison of surroundings is switched off.
+- **Screenshots** have as many false alarms as before because the comparison of surroundings stays switched off.
 - **Data that is lost:** with all three checks, mostly small, scattered data, data in planes 0 and 1 together (2.7%) and data in plane 2 (1.2%).
 - **Ordered dithering:** random data in the lowest stored plane looks like the dithering and is not told apart from it.
 - **Artwork:** 7.4% still raise a false alarm. Texture and noise by hand or by a program look like replaced bits, and nothing in the picture speaks
