@@ -112,7 +112,7 @@ STEGOMINE then says "Same result" or lists each figure that differs. Times are n
 
 - **Recorded results in this file** shows the results exactly as the older version stored them, with its version and date.
 - **Recorded and recalculated** shows both side by side for the selected configuration after a run.
-- A result that differs only because the rules of a test have changed is listed separately, and not as a different figure. Version 1.6.0
+- A result whose level or place differs only because the rules of a test have changed is listed separately, and not as a different figure. Version 1.6.0
   judges [filled planes and ordered dithering](analysis.md#bits-that-follow-from-the-picture) differently from 1.5.0.
 - Your file is only read, never changed. An export after the repetition holds the new results only, so keep the old file.
 

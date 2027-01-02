@@ -397,6 +397,8 @@ export interface RuleChange {
   title: string
   recorded: Level
   recalculated: Level
+  /** The planes, channels or rows differ, which can happen at the same level. */
+  places_differ: boolean
 }
 
 /** A finding as an exported file holds it. Older versions hold fewer fields. */

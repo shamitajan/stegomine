@@ -193,5 +193,5 @@ The answer keeps recorded and recalculated results apart:
 - `recorded` is the whole file as it was written. Only the image name is cleaned. Nothing is added, dropped or calculated again.
 - `differences` lists figures that differ, and results that differ although the rules are the same.
 - `rule_changes` lists results that differ because a test has changed since the file was made, with the level `recorded` in the file and the one
-  `recalculated` now. These are not errors. A rule counts as changed when its text or its `rule_version` differs. In 1.6.0 the
+  `recalculated` now. `places_differ` says whether the planes, channels or rows differ, which can also happen at the same level. These are not errors. A rule counts as changed when its text or its `rule_version` differs. In 1.6.0 the
   version rose for replaced bits, data in order, chi-square and sample pairs.

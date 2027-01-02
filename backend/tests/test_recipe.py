@@ -163,14 +163,17 @@ def test_results_of_older_rules_are_told_apart_from_differences(client):
     old = json.loads(HIGH_COLOR.read_bytes())
     found = check(client, json.dumps(old), experiment).json()
     assert found["differences"] == []
+    # The trials keep their level, but the filled planes no longer count, so the rows differ.
     assert found["rule_changes"] == [
         {
-            "trial": None,
+            "trial": trial,
             "finding": "data_in_order",
             "title": "Data stored in order",
             "recorded": "anomaly",
-            "recalculated": "mixed",
+            "recalculated": level,
+            "places_differ": True,
         }
+        for trial, level in ((None, "mixed"), (1, "anomaly"), (2, "anomaly"))
     ]
     # The level in the file stays what it was.
     levels = {item["id"]: item["level"] for item in found["recorded"]["original"]["findings"]}
@@ -180,7 +183,7 @@ def test_results_of_older_rules_are_told_apart_from_differences(client):
     jpeg["level"] = "anomaly"
     found = check(client, json.dumps(old), experiment).json()
     assert [item["figure"] for item in found["differences"]] == ["Test results"]
-    assert len(found["rule_changes"]) == 1
+    assert len(found["rule_changes"]) == 3
 
 
 def test_versions_do_not_mix(client, saved):

@@ -119,10 +119,12 @@ function RuleChanges({ run }: { run: Run }) {
         <span role="status">{results} because the rules changed since STEGOMINE {recorded.tool_version}</span>
       </summary>
       <ul tabIndex={0} aria-label="Changed rules" className="max-h-28 overflow-y-auto pt-1">
-        {ruleChanges.map(({ trial, finding, title, recorded: then, recalculated }) => (
+        {ruleChanges.map(({ trial, finding, title, recorded: then, recalculated, places_differ }) => (
           <li key={`${trial} ${finding}`}>
             <span className="text-muted">{trial === null ? 'Original: ' : `Number ${trial} in the file: `}</span>
-            {title}, recorded as {levels[then].label}, now {levels[recalculated].label}
+            {title}, recorded as {levels[then].label}, now {then === recalculated && 'still '}
+            {levels[recalculated].label}
+            {places_differ && then === recalculated && ', but for other planes, channels or rows'}
           </li>
         ))}
       </ul>

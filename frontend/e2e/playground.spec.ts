@@ -344,8 +344,11 @@ test('a file from version 1.5.0 keeps its results apart from those of today', as
 
   // The rules changed, which is neither an error nor a difference of the image.
   await expect(page.getByText('Same figures as the opened file')).toBeVisible()
-  await page.getByText('1 result differs because the rules changed since STEGOMINE 1.5.0').click()
+  await page.getByText('3 results differ because the rules changed since STEGOMINE 1.5.0').click()
   await expect(page.getByText('Original: Data stored in order, recorded as Statistical anomaly, now Mixed signals')).toBeVisible()
+  await expect(
+    page.getByText('Number 1 in the file: Data stored in order, recorded as Statistical anomaly, now still Statistical anomaly, but for other planes'),
+  ).toBeVisible()
   const both = evidence(page).getByRole('region', { name: 'Recorded and recalculated' })
   await expect(both.getByRole('row')).toHaveCount(6)
   await expect(both.getByRole('columnheader', { name: 'Recalculated' })).toBeVisible()

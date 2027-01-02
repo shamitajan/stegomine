@@ -616,6 +616,9 @@ class RuleChangeOut(Out):
     title: str
     recorded: Level = Field(description="The level in the file.")
     recalculated: Level = Field(description="The level under the current rules.")
+    places_differ: bool = Field(
+        description="Whether the planes, channels or rows differ, also at the same level."
+    )
 
 
 class CompareIn(BaseModel):

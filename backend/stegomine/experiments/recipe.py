@@ -43,6 +43,8 @@ class RuleChange:
     title: str
     recorded: Level
     recalculated: Level
+    places_differ: bool
+    """Whether the planes, channels or rows differ, which can happen at the same level."""
 
 
 def _invalid(message: str = "This is not a complete STEGOMINE experiment file.") -> StegomineError:
@@ -148,7 +150,7 @@ def _statistics(expected: dict, found: dict) -> Iterator[tuple]:
         ):
             yield name, "", ""
     # A changed rule can change the level of the same figures. That is listed by `rule_changes`.
-    if any(same_rule for _, _, same_rule in _other_levels(expected, found)):
+    if any(same_rule for _, _, same_rule, _ in _other_results(expected, found)):
         yield "Test results", "", ""
 
 
@@ -157,13 +159,17 @@ def _rule(finding: dict) -> tuple:
     return finding["rule"], finding.get("rule_version", 1)
 
 
-def _other_levels(expected: dict, found: dict) -> Iterator[tuple[dict, dict, bool]]:
-    """Findings with another level than in the file, and whether the rules are the same."""
+def _other_results(expected: dict, found: dict) -> Iterator[tuple[dict, dict, bool, bool]]:
+    """Findings with another level or other places than in the file, whether the rules are the same,
+    and whether the places differ. The first file version holds no places."""
     now = {item["id"]: item for item in found["findings"]}
     for item in expected["findings"]:
         match = now.get(item["id"])
-        if match and match["level"] != item["level"]:
-            yield item, match, _rule(item) == _rule(match)
+        if match is None:
+            continue
+        moved = "places" in item and not _same(item["places"], match["places"], TOLERANCE)
+        if moved or match["level"] != item["level"]:
+            yield item, match, _rule(item) == _rule(match), moved
 
 
 def _trial(expected: dict, found: dict) -> Iterator[tuple]:
@@ -203,16 +209,16 @@ def _key(trial: dict) -> tuple:
 
 
 def rule_changes(saved: AnyExperiment, repeated: ExportedExperiment) -> list[RuleChange]:
-    """Levels that differ from the file because the rules of a test have changed since."""
+    """Results that differ from the file because the rules of a test have changed since."""
     old, new = saved.model_dump(), repeated.model_dump()
     done = {_key(trial): trial for trial in new["trials"]}
     pairs = [(None, old["original"], new["original"])]
     pairs += [(trial["number"], trial, done.get(_key(trial))) for trial in old["trials"]]
     return [
-        RuleChange(number, item["id"], match["title"], item["level"], match["level"])
+        RuleChange(number, item["id"], match["title"], item["level"], match["level"], moved)
         for number, expected, found in pairs
         if found
-        for item, match, same_rule in _other_levels(expected, found)
+        for item, match, same_rule, moved in _other_results(expected, found)
         if not same_rule
     ]
 
