@@ -71,12 +71,14 @@ result over the original.
 and opens it in the workspace. You can then compare, analyze, extract or download it. Opening another
 result replaces it.
 
-Below **Before and after**, each alarm shows its [kind of evidence](analysis.md#kinds-of-evidence), the tests that agree, and
-how many ordinary images had the same result. The clearest alarm also shows a rough size range, which you can compare
+Below **Before and after**, each test that is not ordinary shows its [kind of evidence](analysis.md#kinds-of-evidence), the
+[reasons](analysis.md#how-findings-are-put-together) for a mixed or missing result, related tests, and how many ordinary images had the same
+result. A note marks results that the original already had. The five tests read the same pixels and count as one line of evidence. The clearest alarm also shows a rough size range, which you can compare
 with the payload you hid.
 
 ### What the results do not tell you
 
+- **Files, readable content and repeated bits are not searched here.** Open a result as a stego image and analyze it for that.
 - **An ordinary result does not mean that hidden data cannot be found.** The tests are indicators, and
   other methods exist. The Playground never calls a configuration safe or undetectable.
 - **Only the check of JPEG colors can notice data in planes 6 and 7,** and it needs a picture that came from
@@ -104,9 +106,18 @@ Someone who also has the original image could still test guesses of a short mess
 
 To repeat an experiment, choose the JSON file under **Repeat an experiment**, open the same original
 image and press **Run**. With your own payload, enter the same message or choose the same file first.
-STEGOMINE then says "Same result" or lists each figure that differs. Times are not compared. Files from
-1.1.0 to 1.4.0 can be repeated too, and are compared by the figures they hold. Older versions cannot open files from
-1.5.0.
+STEGOMINE then says "Same result" or lists each figure that differs. Times are not compared.
+
+**Files from older versions.** Files from 1.1.0 to 1.5.0 open and repeat too, and are compared by the figures they hold:
+
+- **Recorded results in this file** shows the results exactly as the older version stored them, with its version and date.
+- **Recorded and recalculated** shows both side by side for the selected configuration after a run.
+- A result that differs only because the rules of a test have changed is listed separately, and not as a different figure. Version 1.6.0
+  judges [filled planes and ordered dithering](analysis.md#bits-that-follow-from-the-picture) differently from 1.5.0.
+- Your file is only read, never changed. An export after the repetition holds the new results only, so keep the old file.
+
+Version 1.6.0 writes file version 4, which also holds the reasons, related tests, values with their limits, and the known limits of the tests. Older
+versions of STEGOMINE cannot open it.
 
 ## Compatibility with STEGOMINE 1.0.0
 

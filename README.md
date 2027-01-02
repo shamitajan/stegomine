@@ -36,6 +36,8 @@ investigates images for signs of hidden data, all in one workspace.
   last row, after the end of the image, and in standard or nonstandard sections.
 - Displays any color channel, the transparency channel or any bit plane, with exact pixel values.
 - Compares two images side by side, with a slider or as a difference map, with MSE, PSNR and SSIM.
+- Groups the findings into separate lines of evidence, names the reason for every unclear result, and links findings that may come from the
+  same data. There is no confidence score.
 - Saves forensic reports as HTML or JSON.
 
 ![Difference map, and the rows where data was stored in order](docs/images/difference.webp)

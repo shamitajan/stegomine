@@ -20,9 +20,10 @@ Beside the measurement, a finding can show:
 - **Compared with ordinary images:** how many images without hidden data had the same result in the same test, and in which
   kind of picture it happens most. The rates come from the [benchmark](benchmark.md). They are **not** the chance that
   this image holds hidden data. That also depends on how common hidden data is, which nobody can read from an image.
-- **Other tests with an alarm.** The tests read the same pixels, and two of them need support from the estimate of
-  replaced bits. Agreement makes an alarm rarer in ordinary images, but the tests are not independent witnesses.
-- **Speaks against it:** the check that turned an alarm into mixed signals
+- **Related tests with an alarm (same pixels, not independent).** Agreement makes an alarm rarer in ordinary images, but the
+  tests are not independent witnesses.
+- **Reasons** and **related findings**, as described below
+- **Wrong finds in ordinary images:** how often the searches for text and repeated bits found something in unchanged images
 - **Estimated size:** only beside an alarm for data in order or for replaced bits, and only for the clearer of the two. It
   is a range, and it means nothing when the alarm is false.
 
@@ -31,6 +32,43 @@ share of replaced bits. The lower end takes 0.75 or 0.7 times the channels that 
 picture itself can make other planes stand out. The upper end takes 1.5 or 1.6 times all three channels in all of these
 planes, because data in a channel can go unnoticed. These factors were chosen with the test images of
 version 1.4.0.
+
+## How findings are put together
+
+Nothing in this section changes a result. Levels, kinds, limits and measured values are the same with and without it.
+
+**Groups.** Findings are shown under six headings that follow from their kind and result: confirmed, direct observations, statistical
+observations, estimates, inconclusive and nothing found. Mixed pixel tests and checks without a result are inconclusive.
+
+**Lines of evidence.** The overview counts what is separate, not how many tests agree:
+
+| Line | What counts as this one line |
+| --- | --- |
+| Pixel statistics | All five pixel tests. Replaced bits and data in order read the same estimates, chi-square needs the support of sample pairs and replaced bits, and sample pairs need replaced bits |
+| Content read from the pixels | STEGOMINE payloads and readable data at any position |
+| Repetition | Repeated bits |
+| File structure | Everything found in the file outside the picture |
+
+There is no score, and rates are never multiplied, because that would need independent tests. The overview also names what does
+not fit together, what was not examined, and the known limits of the pixel tests.
+
+**Reasons.** Every mixed result and every missing result names at least one reason, with the plane, channels and rows where it is known:
+
+| Reason | Meaning | Examples |
+| --- | --- | --- |
+| Speaks against it | The picture or another check contradicts an alarm | Areas of one color, few colors, no impossible colors, bits that follow from higher bits, ordered dithering, an estimate that disagrees |
+| Incomplete | Only some of the needed signs are there | One channel, some rows, colors that gather in parts of the picture |
+| Not counted | A part of an alarm is dropped, and the rest stays | One channel of a plane that follows from higher bits |
+| Not suitable | The check cannot say anything here | Color palette, too few pixels, almost gray, resized or recolored, unreadable pixel section |
+| No tested limit | Measured, but nobody tested which values are unusual | Transparency |
+
+**Related findings.** Two findings are linked when both read the same measurement, when one needs the other, or when they **may come from the
+same data**: they point to the same plane, channel and pixels. Of data with an unknown size only the start is compared, and of repeated bits the up to 20
+listed places. Scattered payloads are compared by plane and channel only. When something was read and an alarm points elsewhere, the overview
+says that the alarm is not explained by it. Hidden data in one plane can raise alarms in the planes beside it, and STEGOMINE
+does not say which plane is the right one.
+
+**A confirmed header** is not confirmed content: only recovery checks that. **A complete file** has confirmed content, but not a known purpose.
 
 ## Results
 

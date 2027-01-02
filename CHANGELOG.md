@@ -32,6 +32,20 @@
   check that helped there lost one large payload and is switched off. See [Fewer false alarms](docs/benchmark-1.6.0-alarms.md)
 - An analysis with an alarm takes about 0.2 s longer. The searches for text and repeated bits give the same results as before
 
+- **Findings explain themselves:** they are grouped, and an overview shows the separate lines of evidence. The five pixel tests read the
+  same pixels and count as one line. Every mixed or missing result names its reason, with plane, channels and rows, and findings that may come
+  from the same data are linked. The overview also says what does not fit together, what was not examined, and the known limits of the
+  pixel tests: 16-bit color missed its target for false alarms, and screenshots did not improve
+- No level, limit, measured value or search result changes because of this, and there is no confidence score
+- New in the API and in both reports: `overview`, and `group`, `reasons`, `related`, `measurements`, `false_finds` and `rule_version` of each finding
+
+### Playground
+- **Exports use file version 4,** with reasons, related tests, values and limits. Files from 1.1.0 to 1.5.0 still open and repeat. Older versions of
+  STEGOMINE cannot open version 4
+- **Recorded and recalculated results stay apart:** an opened file shows its own results as they were stored. Results that differ only because
+  the rules have changed are listed separately, with the old and the new level
+- Mixed and missing results show their reasons, before and after, and results that the original already had are marked
+
 ### Benchmark
 - **False alarms:** the commands `alarms` and `compare-alarms` measure false alarms and lost finds of two versions in 17 categories,
   with limits for both. `collect` chose the new set `validation-6` by rules that were written before its download

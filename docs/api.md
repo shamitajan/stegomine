@@ -66,6 +66,22 @@ Since 1.5.0 every finding also has these fields. All older fields and levels are
 earlier versions reported as `ordinary` or `no_result`. JSON reports have `"format_version": 2`. Reports without that
 field come from 1.4.0 or older.
 
+Since 1.6.0 findings also explain themselves. All older fields keep their names and meaning, and the report keeps format version 2:
+
+| Field | Meaning |
+| --- | --- |
+| `group` | `confirmed`, `observations`, `statistics`, `estimates`, `inconclusive` or `nothing_found`. Follows from `level` and `kind` |
+| `reasons` | `kind` (`against`, `incomplete`, `not_counted`, `unsuitable`, `no_limit`), `source`, `text`, and where it holds: `plane`, `channels`, `start`, `end` and the same in words as `where` |
+| `related` | Findings that are not independent: the id as `finding`, `kind` (`same_measurement`, `requires`, `same_data`), `text` and the shared `places` |
+| `measurements` | For pixel tests, each `value` with its `limit`, by `plane` and `channel`. `reached` says whether this channel has all that it needs for an alarm |
+| `false_finds` | For text at another position and repeated bits: how many unchanged images had a wrong find. Same fields as `reference` |
+| `rule_version` | Rises when the results of a test change. 1 for files that do not hold it |
+
+`analyze` and JSON reports have `overview`: the `lines` of evidence, `disagreements`, `notes`, `not_examined` and `limits`. See
+[How findings are put together](analysis.md#how-findings-are-put-together). `vocabulary` also holds `groups`, `reasons`, `links` and `notes`.
+Experiments have `scope`, which says what the Playground does not search, and each trial has `in_original`: the tests whose alarm or mixed
+signals the unchanged image already had.
+
 Since 1.4.0 `analyze`, experiments and JSON reports have `colors`, the check for colors that JPEG cannot
 produce:
 
@@ -152,7 +168,7 @@ their last use, and removes them together with their image.
 ### Export and repeat
 
 `export` takes `format` and `fingerprints`. The JSON file has `"format": "stegomine-experiment"` and
-`"format_version": 3`. It holds the image name and hashes, the settings, the seeds and all figures.
+`"format_version": 4`. It holds the image name and hashes, the settings, the seeds and all figures.
 It never holds the payload or its name. Hashes of a message or file, and of the images that contain
 it, are `null` unless `fingerprints` is true, because they let anyone with the file check a guess.
 Someone who also has the original image could still test guesses of a short message against the
@@ -163,6 +179,19 @@ out-of-range fields are refused. With an experiment, `differences` lists every f
 same. Pixels, counts and MSE must be equal. SSIM and chi-square values may differ by one millionth,
 other decimals by one billionth. Times are never compared.
 
-Files with format version 1, from STEGOMINE 1.1.0, and version 2, from 1.2.0 to 1.4.0, still open and repeat. They are compared by the
-figures they hold, and by the results of tests whose rule has not changed since. Older
-versions cannot read version 3.
+| Format version | Written by | New in it |
+| --- | --- | --- |
+| 1 | 1.1.0 | |
+| 2 | 1.2.0 to 1.4.0 | Estimates by plane, places |
+| 3 | 1.5.0 | Kind of evidence, size, supporting and contradicting tests, rates |
+| 4 | 1.6.0 | `group`, `reasons`, `related`, `measurements` and `rule_version` of each finding, `in_original` of each trial, `scope` and `limits` |
+
+All four still open and repeat, and are compared by the figures they hold. Older versions of STEGOMINE refuse version 4.
+
+The answer keeps recorded and recalculated results apart:
+
+- `recorded` is the whole file as it was written. Only the image name is cleaned. Nothing is added, dropped or calculated again.
+- `differences` lists figures that differ, and results that differ although the rules are the same.
+- `rule_changes` lists results that differ because a test has changed since the file was made, with the level `recorded` in the file and the one
+  `recalculated` now. These are not errors. A rule counts as changed when its text or its `rule_version` differs. In 1.6.0 the
+  version rose for replaced bits, data in order, chi-square and sample pairs.
