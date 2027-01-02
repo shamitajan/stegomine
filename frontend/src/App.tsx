@@ -172,6 +172,7 @@ export function App() {
           {trial ? (
             <TrialEvidence
               baseline={experiment.run!.experiment!}
+              recorded={experiment.run!.recorded}
               row={trial}
               state={state}
               opened={experiment.opened}

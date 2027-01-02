@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 import { Download } from 'lucide-react'
-import { api, type Experiment } from '../api/client'
+import { api, type Experiment, type Recipe } from '../api/client'
 import { EvidenceNotes } from '../evidence/AnalysisSections'
 import { ComparisonFacts } from '../evidence/ComparisonFacts'
 import { Button, Facts, Problem, Section } from '../ui/controls'
@@ -8,6 +8,7 @@ import { CHANNEL_NAMES, count, describeSettings } from '../ui/format'
 import type { Case } from '../workspace/useCase'
 import { letter } from './configurations'
 import { EXAMINED, outcome, planeEstimate, TESTS } from './findings'
+import { RecordedTrial } from './RecordedResults'
 import type { DoneRow } from './useExperiment'
 
 const time = (value: number) => (value < 1000 ? `${value.toFixed(1)} ms` : `${(value / 1000).toFixed(2)} s`)
@@ -15,12 +16,15 @@ const time = (value: number) => (value < 1000 ? `${value.toFixed(1)} ms` : `${(v
 /** Everything measured for the selected row, beside the same figures of the original. */
 export function TrialEvidence({
   baseline,
+  recorded,
   row,
   state,
   opened,
   onOpen,
 }: {
   baseline: Experiment
+  /** The opened file that this run repeats. */
+  recorded: Recipe | null
   row: DoneRow
   state: Case
   opened: number | null
@@ -28,6 +32,7 @@ export function TrialEvidence({
 }) {
   const { trial, index } = row
   const after = { findings: trial.findings, vocabulary: baseline.vocabulary }
+  const unclear = baseline.findings.filter(({ level }) => level === 'mixed' || level === 'no_result')
   const planes = [...new Set([...trial.settings.planes, 0])]
   return (
     <>
@@ -75,14 +80,35 @@ export function TrialEvidence({
             `${outcome(baseline, id).text} → ${outcome(after, id).text}`,
           ])}
         />
-        {trial.findings.filter((finding) => finding.level === 'anomaly').map((finding) => (
+        {trial.findings.filter((finding) => finding.level !== 'ordinary').map((finding) => (
           <div key={finding.id}>
             <h3 className="font-medium">
-              {finding.title} <span className="font-normal text-muted">({baseline.vocabulary.kinds[finding.kind].label})</span>
+              {finding.title}{' '}
+              <span className="font-normal text-muted">
+                ({baseline.vocabulary.levels[finding.level].label}, {baseline.vocabulary.kinds[finding.kind].label.toLowerCase()})
+              </span>
             </h3>
-            <EvidenceNotes finding={finding} />
+            {trial.in_original.includes(finding.id) && (
+              <p className="text-xs text-ore">The original already had this result, so it says little about the hidden data.</p>
+            )}
+            <EvidenceNotes finding={finding} vocabulary={baseline.vocabulary} />
           </div>
         ))}
+        {unclear.length > 0 && (
+          <details className="text-xs">
+            <summary className="text-muted hover:text-ink">Mixed or missing results before, with reasons</summary>
+            {unclear.map((finding) => (
+              <div key={finding.id} className="mt-2">
+                <h3 className="font-medium">
+                  {finding.title}{' '}
+                  <span className="font-normal text-muted">({baseline.vocabulary.levels[finding.level].label})</span>
+                </h3>
+                <EvidenceNotes finding={finding} vocabulary={baseline.vocabulary} />
+              </div>
+            ))}
+          </details>
+        )}
+        <p className="text-xs text-muted">{baseline.scope}</p>
         <table className="w-full text-right tabular-nums">
           <caption className="pb-1 text-left text-muted">Estimated share of replaced bits</caption>
           <thead className="text-muted">
@@ -117,6 +143,8 @@ export function TrialEvidence({
           {planes.some((plane) => !EXAMINED.includes(plane)) && ' Planes 6 and 7 are not estimated.'}
         </p>
       </Section>
+
+      {recorded && <RecordedTrial recipe={recorded} trial={trial} />}
 
       <Section title="Image quality">
         <ComparisonFacts comparison={trial.quality} />

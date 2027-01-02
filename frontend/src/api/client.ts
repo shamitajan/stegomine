@@ -137,7 +137,51 @@ export interface Finding {
   supported_by: string[]
   contradicted_by: string[]
   /** How often ordinary images reach the same result. */
-  reference: { tested: number; reached: number; highest: number; highest_group: string; text: string } | null
+  reference: Reference | null
+  /** Why the result is not an alarm, or which part of the alarm does not count. */
+  reasons: Reason[]
+  /** Findings that are not independent of this one. */
+  related: { finding: string; kind: LinkKind; text: string; places: Place[] }[]
+  /** Values of a pixel test and their limits. */
+  measurements: { plane: number; channel: Channel; value: number; limit: number; reached: boolean }[]
+  /** How often a search finds something in unchanged images. */
+  false_finds: Reference | null
+  /** Where the finding is shown. It follows from the level and the kind. */
+  group: Group
+  rule_version: number
+}
+
+export interface Reference {
+  tested: number
+  reached: number
+  highest: number
+  highest_group: string
+  text: string
+}
+
+export interface Reason {
+  kind: ReasonKind
+  source: string
+  text: string
+  plane: number | null
+  channels: Channel[]
+  start: number | null
+  end: number | null
+  /** The place in words, or empty for the whole image. */
+  where: string
+}
+
+export type Group = 'confirmed' | 'observations' | 'statistics' | 'estimates' | 'inconclusive' | 'nothing_found'
+export type ReasonKind = 'against' | 'incomplete' | 'not_counted' | 'unsuitable' | 'no_limit'
+export type LinkKind = 'same_measurement' | 'requires' | 'same_data'
+
+/** Separate lines of evidence and what stays open. There is no score. */
+export interface Overview {
+  lines: { id: string; title: string; level: Level; group: Group; text: string; findings: string[] }[]
+  disagreements: string[]
+  notes: string[]
+  not_examined: string[]
+  limits: string[]
 }
 
 export type EvidenceKind = 'confirmed' | 'observation' | 'statistical' | 'estimate'
@@ -152,6 +196,11 @@ export interface Term {
 export interface Vocabulary {
   levels: Record<Level, Term>
   kinds: Record<EvidenceKind, Term>
+  groups: Record<Group, Term>
+  reasons: Record<ReasonKind, Term>
+  links: Record<LinkKind, Term>
+  /** Names of the details of a finding. */
+  notes: Record<'size' | 'supported_by' | 'reasons' | 'related' | 'reference' | 'false_finds' | 'measurements', Term>
 }
 
 /** Bytes found outside the picture. `complete` is false when reading stopped at a limit. */
@@ -256,6 +305,7 @@ export interface Transparency {
 export interface Analysis {
   notice: string
   summary: { level: Level; title: string; text: string }
+  overview: Overview
   findings: Finding[]
   channels: ChannelStatistics[]
   colors: Colors
@@ -309,6 +359,8 @@ export interface Trial {
   quality: Quality
   channels: ChannelStatistics[]
   findings: Finding[]
+  /** Tests whose alarm or mixed signals the unchanged image already had. */
+  in_original: string[]
   recovered: boolean
   embed_ms: number
   extract_ms: number
@@ -321,6 +373,8 @@ export interface Experiment {
   filename: string
   payload: { kind: 'text' | 'file' | 'test_data'; size_bytes: number; seed: string | null }
   notice: string
+  /** What the Playground does not search. */
+  scope: string
   /** Measurements of the unchanged image. */
   channels: ChannelStatistics[]
   findings: Finding[]
@@ -336,15 +390,36 @@ export interface Difference {
   found: string
 }
 
+/** A result that differs from the file only because the rules of a test changed since. */
+export interface RuleChange {
+  trial: number | null
+  finding: string
+  title: string
+  recorded: Level
+  recalculated: Level
+}
+
+/** A finding as an exported file holds it. Older versions hold fewer fields. */
+export type RecordedFinding = Pick<Finding, 'id' | 'level' | 'title' | 'measured'> & Partial<Finding>
+
 /** What an exported file says about an experiment. */
 export interface Recipe {
   created_at: string
   tool_version: string
+  format_version: number
+  /** The whole file. Its results are never calculated again. */
+  recorded: {
+    original: { findings: RecordedFinding[] }
+    trials: { number: number; settings: Settings; seed: string | null; findings: RecordedFinding[] }[]
+  }
   image: { filename: string; width: number; height: number; sha256: string; pixels_sha256: string }
   payload: { kind: 'text' | 'file' | 'test_data'; size_bytes: number; seed: string | null; sha256: string | null }
   trials: { settings: Settings; seed: string | null }[]
   /** Null until a repetition is compared. */
   differences: Difference[] | null
+  /** Null until a repetition is compared. */
+  rule_changes: RuleChange[] | null
+  vocabulary: Vocabulary
 }
 
 export interface Limits {

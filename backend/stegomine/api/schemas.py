@@ -9,10 +9,11 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from .. import config
 from ..analysis.analyze import Analysis
+from ..analysis.assessment import PLAYGROUND_SCOPE, LineId, in_original
 from ..analysis.content import Kind
+from ..analysis.evidence import Group, Level, LinkKind, ReasonKind, vocabulary
 from ..analysis.evidence import Kind as EvidenceKind
-from ..analysis.evidence import Level, vocabulary
-from ..analysis.findings import NOTICE
+from ..analysis.findings import NOTICE, Finding
 from ..experiments import export as exports
 from ..experiments.runner import Trial
 from ..forensics.compare import Comparison
@@ -340,6 +341,35 @@ class ReferenceOut(Out):
     text: str
 
 
+class ReasonOut(Out):
+    kind: ReasonKind
+    source: str = Field(description="The check or the property of the picture it comes from.")
+    text: str
+    plane: int | None
+    channels: list[Literal["R", "G", "B"]] = Field(description="Empty for the whole image.")
+    start: float | None = Field(description="First row, as a share of the height. Null for all.")
+    end: float | None
+    where: str = Field(description="The place in words. Empty for the whole image.")
+
+
+class LinkOut(Out):
+    finding: str = Field(description="Id of the other finding.")
+    kind: LinkKind
+    text: str
+    places: list[PlaceOut] = Field(description="Planes and channels that both use.")
+
+
+class MeasurementOut(Out):
+    plane: int
+    channel: Literal["R", "G", "B"]
+    value: float
+    limit: float
+    reached: bool = Field(
+        description="Whether this channel has all that it needs for an alarm. The level also "
+        "depends on the other channels and on the picture."
+    )
+
+
 class TermOut(Out):
     label: str
     short: str
@@ -349,6 +379,10 @@ class TermOut(Out):
 class VocabularyOut(BaseModel):
     levels: dict[Level, TermOut]
     kinds: dict[EvidenceKind, TermOut]
+    groups: dict[Group, TermOut] = Field(description="Headings for findings, in order.")
+    reasons: dict[ReasonKind, TermOut]
+    links: dict[LinkKind, TermOut]
+    notes: dict[str, TermOut] = Field(description="Names of the details of a finding.")
 
     @classmethod
     def current(cls) -> VocabularyOut:
@@ -371,12 +405,39 @@ class FindingOut(Out):
     reference: ReferenceOut | None = Field(
         description="How often ordinary images reach the same result. Null when not measured."
     )
+    reasons: list[ReasonOut] = Field(
+        description="Why this is not an alarm, or which part of the alarm does not count."
+    )
+    related: list[LinkOut] = Field(description="Findings that are not independent of this one.")
+    measurements: list[MeasurementOut] = Field(description="Values and limits of a pixel test.")
+    false_finds: ReferenceOut | None = Field(
+        description="How often this search finds something in unchanged images."
+    )
+    group: Group = Field(description="Where it is shown. Follows from the level and the kind.")
+    rule_version: int = Field(description="Rises when the results of this test change.")
 
 
 class SummaryOut(Out):
     level: Level
     title: str
     text: str
+
+
+class LineOut(Out):
+    id: LineId
+    title: str
+    level: Level = Field(description="The strongest level among the findings.")
+    group: Group
+    text: str
+    findings: list[str] = Field(description="Ids of all findings that count as this one line.")
+
+
+class OverviewOut(Out):
+    lines: list[LineOut] = Field(description="Separate lines of evidence. There is no score.")
+    disagreements: list[str]
+    notes: list[str]
+    not_examined: list[str]
+    limits: list[str] = Field(description="Known weaknesses of the pixel tests.")
 
 
 class TransparencyOut(Out):
@@ -395,6 +456,7 @@ class TransparencyOut(Out):
 class AnalysisOut(BaseModel):
     notice: str
     summary: SummaryOut
+    overview: OverviewOut
     findings: list[FindingOut]
     channels: list[ChannelOut]
     colors: ColorsOut = Field(description="Colors that JPEG cannot produce.")
@@ -412,6 +474,7 @@ class AnalysisOut(BaseModel):
         return cls(
             notice=NOTICE,
             summary=SummaryOut.model_validate(analysis.summary),
+            overview=OverviewOut.model_validate(analysis.overview),
             findings=[FindingOut.model_validate(item) for item in analysis.findings],
             channels=[ChannelOut.model_validate(item) for item in analysis.channels],
             colors=ColorsOut.model_validate(analysis.colors),
@@ -437,13 +500,16 @@ class TrialOut(BaseModel):
     quality: ComparisonOut
     channels: list[ChannelOut]
     findings: list[FindingOut]
+    in_original: list[str] = Field(
+        description="Tests whose alarm or mixed signals the unchanged image already had."
+    )
     recovered: bool = Field(description="The digest was valid and every byte came back.")
     embed_ms: float
     extract_ms: float
     pixels_sha256: str
 
     @classmethod
-    def of(cls, number: int, trial: Trial) -> TrialOut:
+    def of(cls, number: int, trial: Trial, original: tuple[Finding, ...]) -> TrialOut:
         return cls(
             number=number,
             settings=SettingsOut.of(trial.settings),
@@ -453,6 +519,7 @@ class TrialOut(BaseModel):
             quality=ComparisonOut.of(trial.quality),
             channels=[ChannelOut.model_validate(item) for item in trial.channels],
             findings=[FindingOut.model_validate(item) for item in trial.findings],
+            in_original=in_original(original, trial.findings),
             recovered=trial.recovered,
             embed_ms=trial.embed_ms,
             extract_ms=trial.extract_ms,
@@ -473,6 +540,7 @@ class ExperimentOut(BaseModel):
     filename: str
     payload: ExperimentPayloadOut
     notice: str
+    scope: str = Field(description="What the Playground does not search.")
     channels: list[ChannelOut] = Field(description="Statistics of the unchanged image.")
     findings: list[FindingOut]
     trials: list[TrialOut]
@@ -492,9 +560,10 @@ class ExperimentOut(BaseModel):
                 seed=payload.seed.hex() if payload.seed else None,
             ),
             notice=NOTICE,
+            scope=PLAYGROUND_SCOPE,
             channels=[ChannelOut.model_validate(channel) for channel in item.channels],
             findings=[FindingOut.model_validate(finding) for finding in item.findings],
-            trials=[TrialOut.of(i, trial) for i, trial in enumerate(item.trials, 1)],
+            trials=[TrialOut.of(i, trial, item.findings) for i, trial in enumerate(item.trials, 1)],
             vocabulary=VocabularyOut.current(),
         )
 
@@ -511,11 +580,21 @@ class RecipeOut(BaseModel):
 
     created_at: datetime
     tool_version: str
+    format_version: int
+    recorded: exports.AnyExperiment = Field(
+        description="Everything the file holds, as its version of STEGOMINE recorded it. It is "
+        "never calculated again."
+    )
     image: exports.ExportedImage
     payload: exports.ExportedPayload
     trials: list[RecipeTrialOut]
     differences: list[DifferenceOut] | None = Field(
         description="Null when no experiment was given. Empty when every figure is the same."
+    )
+    vocabulary: VocabularyOut
+    rule_changes: list[RuleChangeOut] | None = Field(
+        description="Results that differ because the rules changed after the file was made. These "
+        "are not errors. Null when no experiment was given."
     )
 
 
@@ -529,6 +608,14 @@ class DifferenceOut(Out):
     figure: str
     expected: str
     found: str
+
+
+class RuleChangeOut(Out):
+    trial: int | None = Field(description="Position in the file, or null for the original image.")
+    finding: str
+    title: str
+    recorded: Level = Field(description="The level in the file.")
+    recalculated: Level = Field(description="The level under the current rules.")
 
 
 class CompareIn(BaseModel):

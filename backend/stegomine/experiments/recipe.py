@@ -10,6 +10,7 @@ from typing import Any
 from pydantic import BaseModel, ValidationError
 
 from .. import config
+from ..analysis.evidence import Level
 from ..core.filenames import safe_filename
 from ..errors import StegomineError
 from ..stego.engine import EmbedSettings
@@ -31,6 +32,17 @@ class Difference:
     figure: str
     expected: str
     found: str
+
+
+@dataclass(frozen=True)
+class RuleChange:
+    """A result that differs because a test changed after the file was made."""
+
+    trial: int | None
+    finding: str
+    title: str
+    recorded: Level
+    recalculated: Level
 
 
 def _invalid(message: str = "This is not a complete STEGOMINE experiment file.") -> StegomineError:
@@ -135,13 +147,23 @@ def _statistics(expected: dict, found: dict) -> Iterator[tuple]:
             if key in a
         ):
             yield name, "", ""
-    # A changed rule can change the level of the same figures.
-    now = {(item["id"], item["rule"]): item["level"] for item in found["findings"]}
-    if any(
-        now.get((item["id"], item["rule"]), item["level"]) != item["level"]
-        for item in expected["findings"]
-    ):
+    # A changed rule can change the level of the same figures. That is listed by `rule_changes`.
+    if any(same_rule for _, _, same_rule in _other_levels(expected, found)):
         yield "Test results", "", ""
+
+
+def _rule(finding: dict) -> tuple:
+    # Files before version 4 do not hold the number, and their tests had their first results.
+    return finding["rule"], finding.get("rule_version", 1)
+
+
+def _other_levels(expected: dict, found: dict) -> Iterator[tuple[dict, dict, bool]]:
+    """Findings with another level than in the file, and whether the rules are the same."""
+    now = {item["id"]: item for item in found["findings"]}
+    for item in expected["findings"]:
+        match = now.get(item["id"])
+        if match and match["level"] != item["level"]:
+            yield item, match, _rule(item) == _rule(match)
 
 
 def _trial(expected: dict, found: dict) -> Iterator[tuple]:
@@ -176,6 +198,25 @@ def _trial(expected: dict, found: dict) -> Iterator[tuple]:
     yield from _statistics(expected, found)
 
 
+def _key(trial: dict) -> tuple:
+    return (*(str(value) for value in trial["settings"].values()), trial["seed"])
+
+
+def rule_changes(saved: AnyExperiment, repeated: ExportedExperiment) -> list[RuleChange]:
+    """Levels that differ from the file because the rules of a test have changed since."""
+    old, new = saved.model_dump(), repeated.model_dump()
+    done = {_key(trial): trial for trial in new["trials"]}
+    pairs = [(None, old["original"], new["original"])]
+    pairs += [(trial["number"], trial, done.get(_key(trial))) for trial in old["trials"]]
+    return [
+        RuleChange(number, item["id"], match["title"], item["level"], match["level"])
+        for number, expected, found in pairs
+        if found
+        for item, match, same_rule in _other_levels(expected, found)
+        if not same_rule
+    ]
+
+
 def differences(saved: AnyExperiment, repeated: ExportedExperiment) -> list[Difference]:
     """Every figure that is not the same. `repeated` must include its fingerprints."""
     old, new = saved.model_dump(), repeated.model_dump()
@@ -190,12 +231,9 @@ def differences(saved: AnyExperiment, repeated: ExportedExperiment) -> list[Diff
         result.append(Difference(None, "Payload", "", ""))
     result += [Difference(None, *item) for item in _statistics(old["original"], new["original"])]
 
-    def key(trial: dict) -> tuple:
-        return (*(str(value) for value in trial["settings"].values()), trial["seed"])
-
-    done = {key(trial): trial for trial in new["trials"]}
+    done = {_key(trial): trial for trial in new["trials"]}
     for trial in old["trials"]:
-        match = done.get(key(trial))
+        match = done.get(_key(trial))
         if match is None:
             result.append(Difference(trial["number"], "Not repeated", "", ""))
         else:

@@ -126,7 +126,7 @@ test('text that starts anywhere is found with its place, and saved', async ({ pa
   await choose(page, 'Analyze')
   await page.getByRole('button', { name: 'Analyze image' }).click()
   const findings = page.getByRole('region', { name: 'Findings' })
-  await expect(findings.getByText('Readable text at another position')).toBeVisible()
+  await expect(findings.getByRole('heading', { name: 'Readable text at another position' })).toBeVisible()
   await expect(findings.getByText(/3 bits skipped, from column 334 and row 0: readable text, 54 bytes/)).toBeVisible()
 })
 
@@ -153,6 +153,6 @@ test('data that is stored again and again is found without being readable', asyn
   await choose(page, 'Analyze')
   await page.getByRole('button', { name: 'Analyze image' }).click()
   const findings = page.getByRole('region', { name: 'Findings' })
-  await expect(findings.getByText('Repeated bits', { exact: true })).toBeVisible()
+  await expect(findings.getByRole('heading', { name: 'Repeated bits', exact: true })).toBeVisible()
   await expect(findings.getByText(/300 bytes, 20 times, in one place from column/)).toBeVisible()
 })

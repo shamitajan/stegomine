@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 import { createHash } from 'node:crypto'
-import { choose, cover, evidence, openOriginal, saveDownload, watchPage } from './helpers'
+import { choose, cover, evidence, openOriginal, saveDownload, unfold, watchPage } from './helpers'
 import { chunk, samplePng } from './png'
 
 watchPage()
@@ -14,6 +14,7 @@ const analyze = async (page: Page) => {
   await choose(page, 'Analyze')
   await page.getByRole('button', { name: 'Analyze image' }).click()
   await expect(page.getByRole('heading', { name: 'Findings' })).toBeVisible()
+  await unfold(page)
 }
 const hideFile = async (page: Page, size: number) => {
   let state = 1
@@ -107,9 +108,9 @@ test('analysis shows indicators, charts and the matching reports', async ({ page
   await analyze(page)
   const findings = page.getByRole('region', { name: 'Findings' })
   await expect(findings.getByText(/indicators, not proof/)).toBeVisible()
-  await expect(findings.getByText('STEGOMINE payload present')).toBeVisible()
+  await expect(findings.getByRole('heading', { name: 'STEGOMINE payload present' })).toBeVisible()
   await expect(findings.getByText('Statistical anomaly', { exact: true }).first()).toBeVisible()
-  await expect(findings.getByText('Replaced bits by plane')).toBeVisible()
+  await expect(findings.getByRole('heading', { name: 'Replaced bits by plane' })).toBeVisible()
   await expect(findings.getByRole('heading', { name: 'Data stored in order' })).toBeVisible()
   await findings.getByText('What this means').nth(1).click()
   await expect(findings.getByText('Innocent explanation:').nth(1)).toBeVisible()
@@ -296,9 +297,19 @@ test('data in one plane is marked in the grid, the chart and both reports', asyn
     const item = findings.getByRole('listitem').filter({ has: page.getByRole('heading', { name: finding.title, exact: true }) })
     await expect(item).toContainText(json.vocabulary.kinds[finding.kind].label)
     await expect(item).toContainText(json.vocabulary.levels[finding.level].label)
-    for (const note of [finding.size?.text, finding.reference?.text, ...finding.supported_by, ...finding.contradicted_by])
+    const reasons = finding.reasons.map(({ where, text }: { where: string; text: string }) => `${where && ` (${where})`}. ${text}`)
+    const related = finding.related.map(({ text }: { text: string }) => text)
+    for (const note of [finding.size?.text, finding.reference?.text, ...finding.supported_by, ...finding.contradicted_by, ...reasons, ...related])
       if (note) await expect(item).toContainText(note)
+    await expect(findings.getByRole('list', { name: json.vocabulary.groups[finding.group].label })).toContainText(finding.title)
   }
+  // The five pixel tests are one line of evidence, and the overview has no score.
+  const overview = findings.getByRole('region', { name: 'Lines of evidence' })
+  await expect(overview.getByRole('term')).toHaveCount(json.overview.lines.length)
+  for (const line of json.overview.lines) await expect(overview).toContainText(line.text)
+  await overview.getByText('Not examined, and known limits').click()
+  for (const name of ['disagreements', 'notes', 'not_examined', 'limits'])
+    for (const text of json.overview[name]) await expect(overview.getByText(text, { exact: true })).toBeVisible()
   expect(json.findings.filter((finding: { size: unknown }) => finding.size)).toHaveLength(1)
   await choose(page, 'Bit planes')
   const grid = statistics.getByRole('table', { name: 'Replaced bits by plane' })

@@ -5,7 +5,7 @@ from __future__ import annotations
 from html import escape
 from typing import Any
 
-from ..analysis.evidence import KINDS, LEVELS
+from ..analysis.evidence import GROUPS, KINDS, LEVELS, LINKS, NOTES, REASONS
 
 CHANNEL_NAMES = {"R": "Red", "G": "Green", "B": "Blue"}
 
@@ -33,17 +33,86 @@ def share(value: float | None) -> str:
     return percent(None if value is None else min(1.0, max(0.0, value)))
 
 
+def bullets(items: list[str]) -> str:
+    return f"<ul>{''.join(f'<li>{escape(text)}</li>' for text in items)}</ul>"
+
+
+def evidence_notes(item: dict[str, Any]) -> list[str]:
+    """What belongs beside a result, in the same order and words as in the application."""
+    lines = []
+    if item["size"]:
+        lines.append(f"{NOTES['size'].label}: {escape(item['size']['text'])}")
+    if item["supported_by"]:
+        lines.append(f"{NOTES['supported_by'].label}: {escape('; '.join(item['supported_by']))}")
+    for reason in item["reasons"]:
+        where = f" ({reason['where']})" if reason["where"] else ""
+        text = f"{reason['source']}{where}. {reason['text']}"
+        lines.append(f"{REASONS[reason['kind']].label}: {escape(text)}")
+    lines += [f"{LINKS[link['kind']].label}: {escape(link['text'])}" for link in item["related"]]
+    for name in ("reference", "false_finds"):
+        if item.get(name):
+            lines.append(f"{NOTES[name].label}: {escape(item[name]['text'])}")
+    return lines
+
+
+def _values(items: list[dict[str, Any]]) -> str:
+    """Measured values beside their limits, one row for each plane."""
+    if not items:
+        return ""
+    rows = []
+    for plane in sorted({item["plane"] for item in items}):
+        cells = {item["channel"]: item for item in items if item["plane"] == plane}
+        rows.append([plane, *(_value(cells.get(name)) for name in CHANNEL_NAMES)])
+    heading = (
+        f"<p>{NOTES['measurements'].label}. An asterisk marks a channel with all it needs.</p>"
+    )
+    return heading + table(["Plane", *CHANNEL_NAMES.values()], rows)
+
+
+def _value(item: dict[str, Any] | None) -> str:
+    if item is None:
+        return "No result"
+    value = min(1.0, max(0.0, item["value"]))
+    return f"{percent(value)} of {percent(item['limit'])}{' *' if item['reached'] else ''}"
+
+
+def overview(data: dict[str, Any]) -> str:
+    """The separate lines of evidence, and what stays open."""
+    parts = [
+        table(
+            ["Line of evidence", "Result", "Based on"],
+            [[line["title"], LEVELS[line["level"]].label, line["text"]] for line in data["lines"]],
+        )
+    ]
+    for heading, name in OVERVIEW_PARTS:
+        if data[name]:
+            parts += [f"<h3>{heading}</h3>", bullets(data[name])]
+    return "".join(parts)
+
+
+OVERVIEW_PARTS = (
+    ("What does not fit together", "disagreements"),
+    ("Keep in mind", "notes"),
+    ("Not examined", "not_examined"),
+    ("Known limits of the pixel tests", "limits"),
+)
+
+
+def grouped(items: list[dict[str, Any]]) -> str:
+    """All findings under the headings of their groups."""
+    parts = []
+    for name, term in GROUPS.items():
+        members = [item for item in items if item["group"] == name]
+        if members:
+            parts.append(f"<h3 class='group'>{term.label} ({len(members)})</h3>")
+            parts.append(f"<p class='kind'>{term.meaning}</p>")
+            parts += map(finding, members)
+    return "".join(parts)
+
+
 def finding(item: dict[str, Any]) -> str:
     """One finding, in the same order and words as in the application."""
-    lines = [f"<strong>{escape(item['measured'])}</strong>"]
-    if item["size"]:
-        lines.append(f"Estimated size: {escape(item['size']['text'])}")
-    if item["supported_by"]:
-        lines.append(f"Other tests with an alarm: {escape('; '.join(item['supported_by']))}")
-    if item["contradicted_by"]:
-        lines.append(f"Speaks against it: {escape('; '.join(item['contradicted_by']))}")
-    if item["reference"]:
-        lines.append(f"Compared with ordinary images: {escape(item['reference']['text'])}")
+    lines = [f"<strong>{escape(item['measured'])}</strong>", *evidence_notes(item)]
     lines += [
         escape(item["meaning"]),
         f"Rule: {escape(item['rule'])}",
@@ -51,9 +120,10 @@ def finding(item: dict[str, Any]) -> str:
     ]
     return (
         f"<div class='finding'><span class='level {item['level']}'>"
-        f"{LEVELS[item['level']].label}</span><h3>{escape(item['title'])}</h3>"
+        f"{LEVELS[item['level']].label}</span><h4>{escape(item['title'])}</h4>"
         f"<p class='kind'>{KINDS[item['kind']].label}</p>"
         + "".join(f"<p>{line}</p>" for line in lines)
+        + _values(item["measurements"])
         + "</div>"
     )
 
@@ -62,7 +132,13 @@ def glossary() -> str:
     """What the labels mean."""
     return "".join(
         f"<h3>{heading}</h3>" + definitions([(term.label, term.meaning) for term in terms.values()])
-        for heading, terms in (("Kinds of evidence", KINDS), ("Results", LEVELS))
+        for heading, terms in (
+            ("Groups", GROUPS),
+            ("Kinds of evidence", KINDS),
+            ("Results", LEVELS),
+            ("Reasons", REASONS),
+            ("Related findings", LINKS),
+        )
     )
 
 
@@ -71,7 +147,7 @@ STYLE = """
 body{margin:0 auto;padding:40px 24px;max-width:900px;color:#1a1d1f;background:#fff;
 font:14px/1.5 system-ui,sans-serif}
 h1{font-size:26px;margin:0}h2{font-size:18px;margin:36px 0 10px}
-h3{font-size:14px;margin:20px 0 6px}.finding h3{margin:0}
+h3,h4{font-size:14px;margin:20px 0 6px}h3.group{font-size:16px;margin-top:28px}.finding h4{margin:0}
 .sub,.kind,figcaption,dt{color:#555c62}.notice{border:1px solid #b98425;background:#fdf6e8;
 padding:12px 16px;border-radius:4px;margin:20px 0}
 dl{display:grid;grid-template-columns:200px minmax(0,1fr);gap:4px 16px;margin:0}

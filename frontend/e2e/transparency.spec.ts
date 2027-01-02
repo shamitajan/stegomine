@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { choose, cover, evidence, openOriginal, watchPage } from './helpers'
+import { choose, cover, evidence, openOriginal, unfold, watchPage } from './helpers'
 import { chunk, palettePng, transparentPng } from './png'
 
 watchPage()
@@ -8,6 +8,7 @@ const analyze = async (page: Page) => {
   await choose(page, 'Analyze')
   await page.getByRole('button', { name: 'Analyze image' }).click()
   await expect(page.getByRole('heading', { name: 'Findings' })).toBeVisible()
+  await unfold(page)
 }
 const finding = (page: Page, title: string) =>
   page.getByRole('region', { name: 'Findings' }).getByRole('listitem').filter({ has: page.getByRole('heading', { name: title, exact: true }) })

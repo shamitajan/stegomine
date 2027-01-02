@@ -1,5 +1,7 @@
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test, type Page } from '@playwright/test'
+import { createHash } from 'node:crypto'
+import { readFileSync } from 'node:fs'
 import { choose, cover, evidence, openOriginal, saveDownload, watchPage } from './helpers'
 import { samplePng } from './png'
 
@@ -313,6 +315,40 @@ test('an exported experiment is repeated with the same result', async ({ page })
   await page.getByText(/^\d+ figures differ from the opened file$/).click()
   await expect(page.getByText('Original: Image')).toBeVisible()
   await expect(page.getByText(/Number 1 in the file: MSE, .* in the file and .* here/)).toBeVisible()
+  expect(await violations(page)).toEqual([])
+})
+
+/** The picture of the stored file, whose colors were reduced to 5, 6 and 5 bits. */
+function highColor() {
+  const grain = createHash('shake256', { outputLength: 240 * 320 * 3 }).update('stegomine-test-scene').digest()
+  let index = 0
+  return samplePng(320, 240, 8, [], (x, y) => {
+    const channel = index % 3
+    const shade = [40 + Math.floor(x / 3) + Math.floor(y / 5), 60 + Math.floor(y / 2), 200 - Math.floor(x / 4)][channel]!
+    const value = shade + grain[index++]! % 5
+    const bits = [5, 6, 5][channel]!
+    const high = value >> (8 - bits)
+    return (high << (8 - bits)) | (high >> (2 * bits - 8))
+  })
+}
+
+test('a file from version 1.5.0 keeps its results apart from those of today', async ({ page }) => {
+  await openPlayground(page, { ...cover, name: 'scene.png', buffer: highColor() })
+  await openResults(page, readFileSync(new URL('../../backend/tests/data/experiment-1.5.0-high-color.json', import.meta.url)))
+  await expect(page.getByText(/^STEGOMINE 1\.5\.0, file version 3, /)).toBeVisible()
+  await page.getByText('Recorded results in this file').click()
+  await expect(page.getByText(/^Recorded by STEGOMINE 1\.5\.0 .* not calculated again\.$/)).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Number 2: RGB, 1 bit, scattered' })).toBeVisible()
+  await run(page).click()
+  await finished(page)
+
+  // The rules changed, which is neither an error nor a difference of the image.
+  await expect(page.getByText('Same figures as the opened file')).toBeVisible()
+  await page.getByText('1 result differs because the rules changed since STEGOMINE 1.5.0').click()
+  await expect(page.getByText('Original: Data stored in order, recorded as Statistical anomaly, now Mixed signals')).toBeVisible()
+  const both = evidence(page).getByRole('region', { name: 'Recorded and recalculated' })
+  await expect(both.getByRole('row')).toHaveCount(6)
+  await expect(both.getByRole('columnheader', { name: 'Recalculated' })).toBeVisible()
   expect(await violations(page)).toEqual([])
 })
 

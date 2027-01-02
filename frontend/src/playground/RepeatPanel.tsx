@@ -2,6 +2,7 @@ import { FileUp, X } from 'lucide-react'
 import { Problem, Section } from '../ui/controls'
 import { bytes, count } from '../ui/format'
 import type { Case } from '../workspace/useCase'
+import { RecordedResults } from './RecordedResults'
 import type { ExperimentState } from './useExperiment'
 
 /** Opens an exported experiment, fills in its settings and says what else is needed. */
@@ -19,7 +20,7 @@ export function RepeatPanel({ state, experiment }: { state: Case; experiment: Ex
             <div className="min-w-0 flex-1">
               <div className="truncate">{recipe.file.name}</div>
               <div className="text-xs text-muted">
-                STEGOMINE {recipe.details.tool_version}, {new Date(recipe.details.created_at).toLocaleString()}
+                STEGOMINE {recipe.details.tool_version}, file version {recipe.details.format_version}, {new Date(recipe.details.created_at).toLocaleString()}
               </div>
             </div>
             <button
@@ -49,6 +50,7 @@ export function RepeatPanel({ state, experiment }: { state: Case; experiment: Ex
             )}
             <li>The settings are filled in. After the run, all figures except time are compared with the file.</li>
           </ul>
+          <RecordedResults recipe={recipe.details} />
         </>
       ) : (
         <label className="flex cursor-pointer items-center gap-3 rounded border border-line-strong/60 bg-ground px-3 py-2 hover:bg-raised has-focus-visible:outline-2 has-focus-visible:outline-ore">

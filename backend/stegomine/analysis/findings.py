@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Iterable
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from itertools import combinations
 
 import numpy as np
@@ -19,11 +19,18 @@ from .content import Extra
 from .evidence import (
     IN_ORDER,
     SCATTERED,
+    Group,
     Kind,
     Level,
+    LinkKind,
+    Measurement,
+    Reason,
+    ReasonKind,
     Reference,
     SizeRange,
     agreement,
+    false_finds,
+    group,
     reference,
     share,
     size_range,
@@ -34,7 +41,8 @@ from .rates import RATES
 from .repeats import RepeatHit
 from .statistics import ChannelStatistics
 from .structure import LARGE_BYTES, PixelData, SectionNote
-from .surroundings import Picture, Reason, Spot
+from .surroundings import Picture, Spot
+from .surroundings import Reason as Contradiction
 from .text_search import TextHit
 from .transparency import Transparency
 from .weighted import PLANES, Stretch, WeightedPlane, contradicts
@@ -46,6 +54,8 @@ PAIRS_TITLE = "Estimated LSB replacement (sample pairs)"
 COLORS_TITLE = "Colors that JPEG cannot produce"
 REPEATED_TITLE = "Repeated bits"
 FLAT_AREAS, FEW_COLORS = "Areas of one color", "Number of different colors"
+PALETTE, PIXELS, CHANNEL_COUNT = "Color palette", "Usable pixels", "Number of channels"
+JPEG_ORIGIN, ROWS_TITLE = "Origin of the picture", "Rows"
 HIGHER_BITS = "Bits that follow from higher bits"
 SAME_SURROUNDINGS, DITHERING = "Pixels with the same surroundings", "Ordered dithering"
 
@@ -100,6 +110,11 @@ UNTOUCHED = 0.8
 # colors that differ from others in one bit, so at least this share of them would have such a twin.
 TWINS = 0.3
 
+# Counts how often the results of a test changed under the same rule text. Saved experiments hold
+# it, so that an old level is not mistaken for an error. The checks against the picture itself
+# (filled planes and ordered dithering) changed these four after version 1.5.0.
+RULE_VERSIONS = {"replaced_bits": 2, "data_in_order": 2, "chi_square": 2, "sample_pairs": 2}
+
 
 def _notice() -> str:
     images = sum(RATES["groups"].values())
@@ -134,6 +149,18 @@ class Place:
 
 
 @dataclass(frozen=True)
+class Link:
+    """Another finding that is not independent of this one."""
+
+    finding: str
+    """Its id."""
+    kind: LinkKind
+    text: str
+    places: tuple[Place, ...] = ()
+    """What both have in common. Empty when the link does not depend on a place."""
+
+
+@dataclass(frozen=True)
 class Finding:
     id: str
     level: Level
@@ -153,6 +180,20 @@ class Finding:
     """What speaks against an alarm, which then is only a mixed signal."""
     reference: Reference | None = None
     """How often ordinary images reach the same result."""
+    reasons: tuple[Reason, ...] = ()
+    """Why the result is not an alarm, or why a part of the alarm does not count."""
+    related: tuple[Link, ...] = ()
+    measurements: tuple[Measurement, ...] = ()
+    """The values of a pixel test and their limits, by plane and channel."""
+    false_finds: Reference | None = field(default=None, metadata={"exported": False})
+    """How often this search reports something in unchanged images."""
+    group: Group = field(init=False)
+    """Where the finding is shown. It follows from the level and the kind."""
+    rule_version: int = field(init=False)
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "group", group(self.level, self.kind))
+        object.__setattr__(self, "rule_version", RULE_VERSIONS.get(self.id, 1))
 
 
 def _percent(value: float) -> str:
@@ -193,6 +234,41 @@ def _payload(detection: Detection) -> Finding | None:
     return None
 
 
+def _ordered(names: Iterable[str]) -> tuple[str, ...]:
+    return tuple(name for name in "RGB" if name in names)
+
+
+def _only_some(all_names: Iterable[str], found: Iterable[str], what: str) -> list[Reason]:
+    """Data hidden in every channel would raise all of them."""
+    found = _ordered(found)
+    if len(found) == len(set(all_names)):
+        return []
+    channels = "Only one channel is" if len(found) == 1 else f"Only {len(found)} channels are"
+    return [Reason("incomplete", CHANNEL_COUNT, f"{channels} {what}.", 0, found)]
+
+
+def _estimate_disagrees(channels: tuple[ChannelStatistics, ...]) -> list[Reason]:
+    below = [
+        item.channel
+        for item in channels
+        if _usable(plane := item.weighted.planes[0]) and plane.estimate <= _limit(plane)
+    ]
+    if not below:
+        return []
+    text = "The estimate of replaced bits in plane 0 is not above its limit."
+    return [Reason("against", REPLACED_TITLE, text, 0, tuple(below))]
+
+
+def _highest_p(tested) -> tuple[Measurement, ...]:
+    highest: dict[str, float] = {}
+    for channel, point in tested:
+        highest[channel.channel] = max(highest.get(channel.channel, 0.0), point.p_value)
+    return tuple(
+        Measurement(0, name, value, CHI_THRESHOLD, value > CHI_THRESHOLD)
+        for name, value in highest.items()
+    )
+
+
 def _chi_square(channels: tuple[ChannelStatistics, ...]) -> Finding:
     rule = (
         f"Reported as an anomaly when p is above {CHI_THRESHOLD} for a part of the image, "
@@ -222,6 +298,7 @@ def _chi_square(channels: tuple[ChannelStatistics, ...]) -> Finding:
             rule,
             meaning,
             innocent,
+            reasons=(Reason("unsuitable", PIXELS, "Too few pixels or color values to test."),),
         )
     # Real data hidden in all three channels raises all of them. JPEG compression and color
     # processing often raise one or two, so those are reported as mixed.
@@ -239,6 +316,7 @@ def _chi_square(channels: tuple[ChannelStatistics, ...]) -> Finding:
             rule,
             meaning,
             innocent,
+            measurements=_highest_p(tested),
         )
     supported = {
         item.channel
@@ -256,9 +334,10 @@ def _chi_square(channels: tuple[ChannelStatistics, ...]) -> Finding:
         measured += ", but the sample pair estimate does not agree"
     elif not confirmed:
         measured += ", but the estimate of replaced bits does not agree"
+    alarm = supported == names and confirmed
     return Finding(
         "chi_square",
-        "anomaly" if supported == names and confirmed else "mixed",
+        "anomaly" if alarm else "mixed",
         CHI_TITLE,
         measured,
         rule,
@@ -269,6 +348,26 @@ def _chi_square(channels: tuple[ChannelStatistics, ...]) -> Finding:
         else ()
         if confirmed
         else (REPLACED_TITLE,),
+        reasons=()
+        if alarm
+        else (
+            *_only_some(names, reach, "above the limit"),
+            *(
+                [
+                    Reason(
+                        "against",
+                        PAIRS_TITLE,
+                        "The sample pair estimate is far below what this test would need.",
+                        0,
+                        _ordered(set(reach) - supported),
+                    )
+                ]
+                if len(supported) < len(reach)
+                else []
+            ),
+            *_estimate_disagrees(channels),
+        ),
+        measurements=_highest_p(tested),
     )
 
 
@@ -302,6 +401,7 @@ def _sample_pairs(channels: tuple[ChannelStatistics, ...]) -> Finding:
             rule,
             meaning + " It often has no solution when nearly every LSB was replaced.",
             innocent,
+            reasons=(Reason("unsuitable", PIXELS, "The method has no solution for these pixels."),),
         )
     above = [item for item in known if item.sample_pair_estimate > threshold]
     values = ", ".join(
@@ -321,6 +421,26 @@ def _sample_pairs(channels: tuple[ChannelStatistics, ...]) -> Finding:
         meaning,
         innocent,
         contradicted_by=(REPLACED_TITLE,) if every and not confirmed else (),
+        reasons=()
+        if not above or (every and confirmed)
+        else (
+            *_only_some(
+                [item.channel for item in known],
+                [item.channel for item in above],
+                "above the limit",
+            ),
+            *_estimate_disagrees(channels),
+        ),
+        measurements=tuple(
+            Measurement(
+                0,
+                item.channel,
+                item.sample_pair_estimate,
+                threshold,
+                item.sample_pair_estimate > threshold,
+            )
+            for item in known
+        ),
     )
 
 
@@ -344,6 +464,7 @@ def _everywhere(item: WeightedPlane) -> float:
 
 
 FLAT_NOTE = "areas of one color do not hold the changes this would cause"
+FLAT_TEXT = f"{FLAT_NOTE[0].upper()}{FLAT_NOTE[1:]}."
 
 
 def _flat_tiles_disagree(
@@ -365,6 +486,37 @@ def _shares(channels: Iterable[ChannelStatistics], plane: int) -> str:
     )
 
 
+def _estimates(channels: tuple[ChannelStatistics, ...]) -> tuple[Measurement, ...]:
+    return tuple(
+        Measurement(
+            plane,
+            item.channel,
+            result.estimate,
+            limit := _limit(result),
+            _everywhere(result) > limit,
+        )
+        for plane in range(PLANES)
+        for item in channels
+        if _usable(result := item.weighted.planes[plane])
+    )
+
+
+def _not_counted(reasons: Iterable[Reason]) -> tuple[Reason, ...]:
+    """The same reasons beside an alarm that stays because of other places."""
+    return tuple(
+        replace(reason, kind="not_counted") if reason.kind == "against" else reason
+        for reason in reasons
+    )
+
+
+def _against(reasons: Iterable[Reason]) -> tuple[Reason, ...]:
+    """The same reasons when nothing of the alarm is left."""
+    return tuple(
+        replace(reason, kind="against") if reason.kind == "not_counted" else reason
+        for reason in reasons
+    )
+
+
 def _replaced_bits(channels: tuple[ChannelStatistics, ...]) -> Finding:
     rule = (
         f"Reported as an anomaly when two channels of a bit plane are above {_percent(SHARE_LIMIT)}"
@@ -379,7 +531,7 @@ def _replaced_bits(channels: tuple[ChannelStatistics, ...]) -> Finding:
         "Drawings, screenshots, repeated patterns and strong editing can give high values. "
         "So can pictures that are made of noise.",
     )
-    places, partial = [], []
+    places, partial, reasons = [], [], []
     flat = False
     known = False
     highest: tuple[float, int] = (-1.0, 0)
@@ -397,23 +549,46 @@ def _replaced_bits(channels: tuple[ChannelStatistics, ...]) -> Finding:
             shares = [_everywhere(results[name]) for name in above]
             if _flat_tiles_disagree(channels, above, plane, shares):
                 partial.append(f"plane {plane}: {_shares(channels, plane)}, but {FLAT_NOTE}")
+                reasons.append(Reason("against", FLAT_AREAS, FLAT_TEXT, plane, tuple(above)))
                 flat = True
             else:
                 places.append(Place(plane, tuple(above)))
         elif alone:
             partial.append(f"plane {plane}: {_shares(channels, plane)}, but only in one channel")
+            text = "Only one channel is above the limit, which is not enough in this plane."
+            reasons.append(Reason("incomplete", CHANNEL_COUNT, text, plane, tuple(alone)))
         elif sum(result.estimate > _limit(result) for result in results.values()) >= 2:
             partial.append(f"plane {plane}: {_shares(channels, plane)}, but only in some rows")
+            names = [name for name, r in results.items() if r.estimate > _limit(r)]
+            text = "The estimate is above the limit only because of some rows."
+            reasons.append(Reason("incomplete", ROWS_TITLE, text, plane, tuple(names)))
         for result in results.values():
             highest = max(highest, (result.estimate, plane))
     if not known:
         reason = "Too few pixels can be used. The image is very small, or almost black and white"
-        return Finding("replaced_bits", "no_result", REPLACED_TITLE, reason, rule, *parts)
+        return Finding(
+            "replaced_bits",
+            "no_result",
+            REPLACED_TITLE,
+            reason,
+            rule,
+            *parts,
+            reasons=(Reason("unsuitable", PIXELS, f"{reason}."),),
+        )
+    measurements = _estimates(channels)
     if places:
         measured = "; ".join(f"plane {p.plane}: {_shares(channels, p.plane)}" for p in places)
         measured = measured[0].upper() + measured[1:]
         return Finding(
-            "replaced_bits", "anomaly", REPLACED_TITLE, measured, rule, *parts, tuple(places)
+            "replaced_bits",
+            "anomaly",
+            REPLACED_TITLE,
+            measured,
+            rule,
+            *parts,
+            tuple(places),
+            reasons=_not_counted(reasons),
+            measurements=measurements,
         )
     if partial:
         measured = "; ".join(partial)
@@ -427,9 +602,19 @@ def _replaced_bits(channels: tuple[ChannelStatistics, ...]) -> Finding:
             rule,
             *parts,
             contradicted_by=against,
+            reasons=tuple(reasons),
+            measurements=measurements,
         )
     measured = f"Highest estimate {_percent(max(0.0, highest[0]))}, in plane {highest[1]}"
-    return Finding("replaced_bits", "ordinary", REPLACED_TITLE, measured, rule, *parts)
+    return Finding(
+        "replaced_bits",
+        "ordinary",
+        REPLACED_TITLE,
+        measured,
+        rule,
+        *parts,
+        measurements=measurements,
+    )
 
 
 def _stands_out(item: WeightedPlane, rule: RowRule) -> bool:
@@ -492,11 +677,42 @@ def _data_in_order(channels: tuple[ChannelStatistics, ...]) -> Finding:
         _usable(plane) and plane.stretch for item in channels for plane in item.weighted.planes
     ):
         reason = "Too few rows can be compared"
-        return Finding("data_in_order", "no_result", ORDER_TITLE, reason, rule, *parts)
+        return Finding(
+            "data_in_order",
+            "no_result",
+            ORDER_TITLE,
+            reason,
+            rule,
+            *parts,
+            reasons=(Reason("unsuitable", ROWS_TITLE, f"{reason}."),),
+        )
+    measurements = tuple(
+        Measurement(
+            plane, item.channel, result.stretch.inside, ROWS.inside, _stands_out(result, ROWS)
+        )
+        for plane in range(PLANES)
+        for item in channels
+        if _usable(result := item.weighted.planes[plane]) and result.stretch
+    )
     found = [rows for plane in range(PLANES) if (rows := _rows(channels, plane)) is not None]
     if not found:
-        return Finding("data_in_order", "ordinary", ORDER_TITLE, "No such rows found", rule, *parts)
+        return Finding(
+            "data_in_order",
+            "ordinary",
+            ORDER_TITLE,
+            "No such rows found",
+            rule,
+            *parts,
+            measurements=measurements,
+        )
     supported = tuple(place for place, agree in found if agree)
+    reasons = tuple(
+        Reason(
+            "against", FLAT_AREAS, FLAT_TEXT, place.plane, place.channels, place.start, place.end
+        )
+        for place, agree in found
+        if not agree
+    )
     places = supported or tuple(place for place, _ in found)
     measured = "; ".join(
         f"plane {place.plane}: rows from {_percent(place.start)} to {_percent(place.end)} of the "
@@ -514,8 +730,20 @@ def _data_in_order(channels: tuple[ChannelStatistics, ...]) -> Finding:
             rule,
             *parts,
             contradicted_by=(FLAT_AREAS,),
+            reasons=reasons,
+            measurements=measurements,
         )
-    return Finding("data_in_order", "anomaly", ORDER_TITLE, measured, rule, *parts, places)
+    return Finding(
+        "data_in_order",
+        "anomaly",
+        ORDER_TITLE,
+        measured,
+        rule,
+        *parts,
+        places,
+        reasons=_not_counted(reasons),
+        measurements=measurements,
+    )
 
 
 def _changed_run(run: Run) -> bool:
@@ -551,15 +779,19 @@ def _impossible_colors(colors: ColorCheck) -> Finding:
         "calculates colors in an unusual way.",
     )
 
-    def finding(level: Level, measured: str) -> Finding:
-        return Finding("impossible_colors", level, COLORS_TITLE, measured, rule, *parts)
+    def finding(level: Level, measured: str, *reasons: Reason) -> Finding:
+        return Finding(
+            "impossible_colors", level, COLORS_TITLE, measured, rule, *parts, reasons=reasons
+        )
 
     if colors.checked < COLORS_CHECKED:
-        return finding("no_result", "Too few pixels can be checked")
+        text = "Too few pixels can be checked"
+        return finding("no_result", text, Reason("unsuitable", PIXELS, f"{text}."))
     count = f"{colors.impossible:,} of {colors.checked:,} checked pixels"
     if colors.impossible < COLORS_FOUND:
         if colors.colored < COLORS_POSSIBLE:
-            return finding("no_result", "The picture is almost gray, and every gray is possible")
+            text = "The picture is almost gray, and every gray is possible"
+            return finding("no_result", text, Reason("unsuitable", "Gray pixels", f"{text}."))
         return finding("ordinary", count if colors.impossible else f"None of {colors.checked:,}")
     whole = colors.impossible / colors.checked
     share = _percent(whole) if whole >= 0.001 else "under 0.1%"
@@ -569,13 +801,21 @@ def _impossible_colors(colors: ColorCheck) -> Finding:
         return finding("anomaly", f"{measured}, nearly all in {rows}")
     limit = UNEVEN_FEW if colors.share < COLORS_FEW else UNEVEN_MANY
     if colors.share > COLORS_MAXIMUM or colors.colored < COLORS_POSSIBLE:
+        text = "The picture was probably resized, recolored or never stored as JPEG"
         return finding(
-            "no_result",
-            f"{measured}. The picture was probably resized, recolored or never stored as JPEG",
+            "no_result", f"{measured}. {text}", Reason("unsuitable", JPEG_ORIGIN, f"{text}.")
         )
     if colors.unevenness is not None and colors.unevenness < limit:
         return finding("anomaly", f"{measured}, spread evenly over the picture")
-    return finding("mixed", f"{measured}, but unevenly spread, as after editing parts of a picture")
+    return finding(
+        "mixed",
+        f"{measured}, but unevenly spread, as after editing parts of a picture",
+        Reason(
+            "incomplete",
+            "Distribution of the colors",
+            "The colors gather in parts of the picture, as after editing it there.",
+        ),
+    )
 
 
 def _bytes(extra: Extra) -> str:
@@ -589,6 +829,11 @@ def _pixel_data(pixels: PixelData) -> list[Finding]:
     stream, rows = pixels.after_stream, pixels.after_rows
     shape = f", enough for {pixels.extra_rows:,.1f} more rows" if rows else ""
     measured = _bytes(rows) + shape if rows else unread or "None"
+    reasons = (
+        (Reason("unsuitable", "Pixel section", f"{unread[0].upper()}{unread[1:]}."),)
+        if unread
+        else ()
+    )
     return [
         Finding(
             "pixel_section_bytes",
@@ -599,6 +844,7 @@ def _pixel_data(pixels: PixelData) -> list[Finding]:
             "Image viewers stop at that end, so these bytes are never shown.",
             "A program with an error in its PNG writer can leave such bytes. None of 8,968 "
             "ordinary PNG files in a test had them.",
+            reasons=() if stream else reasons,
         ),
         Finding(
             "pixel_rows",
@@ -609,6 +855,7 @@ def _pixel_data(pixels: PixelData) -> list[Finding]:
             "The file holds more picture rows than its header announces. Viewers skip them. "
             "Lowering the height in the header hides the lower part of a picture this way.",
             "A program that crops a picture by changing only its header leaves the old rows.",
+            reasons=() if rows else reasons,
         ),
     ]
 
@@ -632,6 +879,15 @@ def _sections(notes: tuple[SectionNote, ...]) -> Finding:
         "Text, color profiles and other standard sections can carry data that viewers never show.",
         "Large text is common in pictures from image generators and design programs, which store "
         "their settings there. Some programs write sections with small errors.",
+        reasons=(
+            Reason(
+                "incomplete",
+                "Content of the sections",
+                "The content is valid. Only its size or its repetition is unusual.",
+            ),
+        )
+        if notes and not foreign
+        else (),
     )
 
 
@@ -677,6 +933,7 @@ def text_elsewhere(texts: tuple[TextHit, ...]) -> Finding:
         "A large picture has millions of places where a few characters can look like text by "
         "chance. Read the text before drawing a conclusion.",
         kind="observation",
+        false_finds=false_finds("text_elsewhere") if texts else None,
     )
 
 
@@ -703,6 +960,9 @@ def repeated_bits(repeats: tuple[RepeatHit, ...], *, palette: bool = False) -> F
             "In a file with a color palette, the number of a color decides all of its bits. "
             "Equal rows of bits then come from the picture itself.",
             "The same few colors return all over such a picture, and their low bits with them.",
+            reasons=(
+                Reason("unsuitable", PALETTE, "The number of a color decides all of its bits."),
+            ),
         )
     shown = [f"{describe_layout(hit.layout)}: {describe_repeat(hit)}" for hit in repeats]
     more = f"; and {len(shown) - 3} more" if len(shown) > 3 else ""
@@ -720,6 +980,7 @@ def repeated_bits(repeats: tuple[RepeatHit, ...], *, palette: bool = False) -> F
         "programs can leave them too, and so can patterns that a formula draws. Tiles and "
         "textures that repeat with their whole colors are left out.",
         kind="observation",
+        false_finds=false_finds("repeated_bits") if repeats else None,
     )
 
 
@@ -784,6 +1045,14 @@ def _palette_findings() -> tuple[Finding, ...]:
             "In a test with ordinary photographs reduced to 256 colors, false alarms rose from 4% "
             "to 24% for small ones and from 1% to 14% for large ones.",
             kind="estimate" if name in ESTIMATES else "statistical",
+            reasons=(
+                Reason(
+                    "unsuitable",
+                    PALETTE,
+                    "Neighboring colors of a palette differ in large steps, much as they do when "
+                    "bits are replaced.",
+                ),
+            ),
         )
         for name, title in titles.items()
     )
@@ -807,19 +1076,40 @@ def _transparency(found: Transparency) -> Finding:
         "Data can be stored in this channel, or in the invisible color of fully transparent "
         "pixels. Look at the channel and its bit planes to judge it.",
         "Soft edges, shadows and leftover colors of removed areas give many different values.",
+        reasons=(
+            Reason(
+                "no_limit",
+                "Transparency",
+                "No limit has been tested, so the values cannot be called unusual.",
+            ),
+        ),
     )
+
+
+def _everywhere_named(finding: Finding) -> tuple[Place, ...]:
+    """The places of an alarm. The two older tests read plane 0 of all channels."""
+    return finding.places or (Place(0, ("R", "G", "B")),)
 
 
 def _withdrawn(finding: Finding, note: str, by: str) -> Finding:
     """An alarm that the picture itself speaks against is only a mixed signal."""
     if finding.level != "anomaly":
         return finding
+    text = note.removeprefix("but ")
+    text = f"{text[0].upper()}{text[1:]}."
     return replace(
         finding,
         level="mixed",
         measured=f"{finding.measured}, {note}",
         places=(),
         contradicted_by=(*finding.contradicted_by, by),
+        reasons=(
+            *_against(finding.reasons),
+            *(
+                Reason("against", by, text, place.plane, place.channels, place.start, place.end)
+                for place in _everywhere_named(finding)
+            ),
+        ),
     )
 
 
@@ -862,6 +1152,34 @@ def _size(
     return None
 
 
+# What the pixel tests share. The first two read the same estimates, and the two older ones raise
+# an alarm only when others agree.
+NEEDS = {"chi_square": ("sample_pairs", "replaced_bits"), "sample_pairs": ("replaced_bits",)}
+SAME_ESTIMATES = ("replaced_bits", "data_in_order")
+
+
+def _related_tests(finding: Finding, findings: tuple[Finding, ...]) -> tuple[Link, ...]:
+    """Other tests that this result depends on. Only for alarms and mixed signals."""
+    if finding.level not in ("anomaly", "mixed"):
+        return ()
+    others = {item.id: item for item in findings if item.id != finding.id}
+    links = []
+    if finding.id in SAME_ESTIMATES:
+        links += [
+            Link(
+                name,
+                "same_measurement",
+                f"{item.title}: both read the same estimates of replaced bits.",
+            )
+            for name, item in others.items()
+            if name in SAME_ESTIMATES and item.level in ("anomaly", "mixed")
+        ]
+    for name in NEEDS.get(finding.id, ()):
+        text = f"{others[name].title}: an alarm here needs the support of this estimate."
+        links.append(Link(name, "requires", text))
+    return tuple(links)
+
+
 def _with_evidence(
     findings: tuple[Finding, ...], channels: tuple[ChannelStatistics, ...], pixels: int
 ) -> tuple[Finding, ...]:
@@ -876,13 +1194,14 @@ def _with_evidence(
             if item.level == "anomaly"
             else (),
             reference=reference(item.id, item.level),
+            related=_related_tests(item, findings),
         )
         for item in findings
     )
 
 
 CHECKED = ("replaced_bits", "data_in_order", "chi_square", "sample_pairs")
-AGAINST: dict[Reason, tuple[str, str]] = {
+AGAINST: dict[Contradiction, tuple[str, str]] = {
     "filled": (HIGHER_BITS, "the higher bits of each pixel decide the bits there"),
     "same": (SAME_SURROUNDINGS, "pixels with the same surroundings have the same bits there"),
     "dithering": (DITHERING, "the bits there follow a dithering pattern"),
@@ -936,7 +1255,7 @@ def _enough(
     return plane < ONE_CHANNEL_PLANES and _everywhere(result) > ONE_CHANNEL * _limit(result)
 
 
-def _filled(reasons: dict[tuple[int, str], Reason], place: Place, left: list[str]) -> bool:
+def _filled(reasons: dict[tuple[int, str], Contradiction], place: Place, left: list[str]) -> bool:
     gone = [name for name in place.channels if name not in left]
     return all(reasons[place.plane, name] == "filled" for name in gone)
 
@@ -959,6 +1278,27 @@ def _against_the_picture(
     ]
 
 
+def _contradictions(
+    gone: list[tuple[Place, list[str]]],
+    reasons: dict[tuple[int, str], Contradiction],
+    kind: ReasonKind,
+) -> list[Reason]:
+    """Every channel and plane that an alarm lost, with the cause."""
+    found = []
+    for place, names in gone:
+        where = {"plane": place.plane, "start": place.start, "end": place.end}
+        for cause, (source, why) in AGAINST.items():
+            channels = tuple(name for name in names if reasons.get((place.plane, name)) == cause)
+            if channels:
+                text = f"{why[0].upper()}{why[1:]}."
+                found.append(Reason(kind, source, text, channels=channels, **where))
+        rest = tuple(name for name in names if (place.plane, name) not in reasons)
+        if rest:
+            text = "The channels that are left are not enough for an alarm in this plane."
+            found.append(Reason(kind, CHANNEL_COUNT, text, channels=rest, **where))
+    return found
+
+
 def _weakened(
     finding: Finding,
     spots: dict[tuple[int, str], Spot],
@@ -978,6 +1318,7 @@ def _weakened(
             gone.append((place, [name for name in place.channels if name not in left]))
         else:
             gone.append((place, list(place.channels)))
+    notes = _contradictions(gone, reasons, "not_counted" if places else "against")
     used = [reason for reason in AGAINST if reason in reasons.values()]
     why = " and ".join(AGAINST[reason][1] for reason in used)
     names = tuple(dict.fromkeys(AGAINST[reason][0] for reason in used))
@@ -985,13 +1326,19 @@ def _weakened(
         # The alarm stays, and the text says which part of it no longer counts.
         parts = "; ".join(f"plane {place.plane} in {_names(names)}" for place, names in gone)
         measured = f"{finding.measured}. Not counted: {parts}, because {why}"
-        return replace(finding, measured=measured, places=tuple(places) if finding.places else ())
+        return replace(
+            finding,
+            measured=measured,
+            places=tuple(places) if finding.places else (),
+            reasons=(*finding.reasons, *notes),
+        )
     return replace(
         finding,
         level="mixed",
         measured=f"{finding.measured}, but {why}",
         places=(),
         contradicted_by=(*finding.contradicted_by, *names),
+        reasons=(*_against(finding.reasons), *notes),
     )
 
 

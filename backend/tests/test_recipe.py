@@ -11,11 +11,17 @@ from test_experiments import API, CONFIGURATIONS, SEED, app, assert_error, clien
 from test_report import HOSTILE, Page
 
 from stegomine import config
-from stegomine.analysis.findings import ESTIMATES
+from stegomine.analysis.findings import ESTIMATES, Finding, Place, _weakened
+from stegomine.analysis.statistics import measure
+from stegomine.analysis.surroundings import Spot
+from stegomine.analysis.weighted import PLANES
 
 __all__ = ["app", "client"]
 GOLDEN = Path(__file__).parent / "data" / "experiment-1.1.0.json"
 GOLDEN_2 = GOLDEN.with_name("experiment-1.4.0.json")
+GOLDEN_3 = GOLDEN.with_name("experiment-1.5.0.json")
+# The same scene with the colors of a 16-bit display. Newer rules judge it differently.
+HIGH_COLOR = GOLDEN.with_name("experiment-1.5.0-high-color.json")
 MESSAGE = b"the vault opens at nine"
 
 
@@ -26,6 +32,15 @@ def stable_scene():
     y, x = np.mgrid[0:240, 0:320]
     shade = np.stack([40 + x // 3 + y // 5, 60 + y // 2, 200 - x // 4], axis=2)
     return (shade + grain).astype(np.uint8)
+
+
+def high_color(pixels):
+    """Every value keeps its 5 or 6 highest bits, and they fill the lower ones."""
+    parts = []
+    for channel, bits in enumerate((5, 6, 5)):
+        high = pixels[:, :, channel] >> (8 - bits)
+        parts.append(high << (8 - bits) | high >> (2 * bits - 8))
+    return np.dstack(parts)
 
 
 def upload(client, pixels, name="scene.png"):
@@ -122,21 +137,92 @@ def test_files_from_version_2_give_the_same_result(client):
     assert check(client, json.dumps(old), experiment).json()["differences"] == []
 
 
+def test_files_from_version_3_give_the_same_result(client):
+    content = GOLDEN_3.read_bytes()
+    old = json.loads(content)
+    assert (old["format_version"], old["tool_version"]) == (3, "1.5.0")
+    assert "rule_version" not in old["original"]["findings"][0]
+    found = check(client, content, run_all(client, stable_scene())).json()
+    assert found["differences"] == found["rule_changes"] == []
+
+
+@pytest.mark.parametrize("path", [GOLDEN, GOLDEN_2, GOLDEN_3, HIGH_COLOR], ids=lambda p: p.stem)
+def test_recorded_results_are_returned_as_they_were(client, path):
+    """Nothing of an older file is dropped, rewritten or calculated again."""
+    old = json.loads(path.read_bytes())
+    answer = check(client, path.read_bytes()).json()
+    assert answer["recorded"] == old
+    assert answer["tool_version"] == old["tool_version"]
+    assert answer["format_version"] == old["format_version"]
+    assert answer["differences"] is answer["rule_changes"] is None
+
+
+def test_results_of_older_rules_are_told_apart_from_differences(client):
+    pixels = high_color(stable_scene())
+    experiment = run_all(client, pixels, configurations=CONFIGURATIONS[:2])
+    old = json.loads(HIGH_COLOR.read_bytes())
+    found = check(client, json.dumps(old), experiment).json()
+    assert found["differences"] == []
+    assert found["rule_changes"] == [
+        {
+            "trial": None,
+            "finding": "data_in_order",
+            "title": "Data stored in order",
+            "recorded": "anomaly",
+            "recalculated": "mixed",
+        }
+    ]
+    # The level in the file stays what it was.
+    levels = {item["id"]: item["level"] for item in found["recorded"]["original"]["findings"]}
+    assert levels["data_in_order"] == "anomaly"
+    # A changed level of a test whose rules are the same is still a difference.
+    jpeg = next(i for i in old["original"]["findings"] if i["id"] == "impossible_colors")
+    jpeg["level"] = "anomaly"
+    found = check(client, json.dumps(old), experiment).json()
+    assert [item["figure"] for item in found["differences"]] == ["Test results"]
+    assert len(found["rule_changes"]) == 1
+
+
 def test_versions_do_not_mix(client, saved):
     """Each version has its exact fields."""
-    files = [json.loads(GOLDEN.read_bytes()), json.loads(GOLDEN_2.read_bytes()), saved]
+    files = [json.loads(GOLDEN.read_bytes()), json.loads(GOLDEN_2.read_bytes())]
+    files += [json.loads(GOLDEN_3.read_bytes()), saved]
     for number, file in enumerate(files, 1):
-        for other in {1, 2, 3} - {number}:
+        for other in {1, 2, 3, 4} - {number}:
             changed = json.dumps(file | {"format_version": other})
             assert_error(check(client, changed), 422, "invalid_recipe")
 
 
 def test_export_holds_the_evidence_of_each_finding(client, saved):
-    assert saved["format_version"] == 3
+    assert saved["format_version"] == 4
+    assert "not searched" in saved["scope"]
+    assert len(saved["limits"]) == 4
     shown = client.post(f"{API}/experiments/recipe", files={"file": ("a.json", json.dumps(saved))})
     assert shown.status_code == 200
     for item in saved["trials"][0]["findings"]:
         assert item["kind"] == ("estimate" if item["id"] in ESTIMATES else "statistical")
+        assert item["rule_version"] == (1 if item["id"] == "impossible_colors" else 2)
+        assert item["reasons"] or item["level"] in ("ordinary", "anomaly")
+
+
+def test_export_and_page_hold_the_same_evidence_as_the_application(client):
+    experiment = run_all(client)
+    shown = client.get(f"{API}/experiments/{experiment}").json()
+    saved = json.loads(export(client, experiment, format="json").content)
+    page = Page(export(client, experiment).text).text
+    for answer, written in zip(
+        [shown, *shown["trials"]], [saved["original"], *saved["trials"]], strict=True
+    ):
+        assert answer.get("in_original") == written.get("in_original")
+        for first, second in zip(answer["findings"], written["findings"], strict=True):
+            # Only the searches of the full analysis have wrong finds to report.
+            assert first.pop("false_finds") is None
+            assert first == second
+            for item in (*first["reasons"], *first["related"]):
+                assert item["text"] in page
+    assert any(item["in_original"] for item in saved["trials"])
+    for text in (saved["scope"], *saved["limits"]):
+        assert text in page
 
 
 def test_changed_figures_are_listed(client, saved):
@@ -230,7 +316,7 @@ def put(data, path, value):
     ("path", "value"),
     [
         (["format"], "other"),
-        (["format_version"], 4),
+        (["format_version"], 5),
         (["format_version"], True),
         (["extra"], 1),
         (["trials"], []),
@@ -255,6 +341,13 @@ def put(data, path, value):
         (["trials", 0, "channels", 0, "weighted", "planes", 0, "bands"], [0.5] * 65),
         (["trials", 0, "channels", 0, "weighted", "planes", 0, "estimate"], float("nan")),
         (["trials", 0, "findings", 0, "places"], [{"plane": 9, "channels": ["R"]}]),
+        (["trials", 0, "findings", 0, "group"], "proof"),
+        (["trials", 0, "findings", 0, "rule_version"], 0),
+        (["trials", 0, "findings", 0, "reasons"], [{"kind": "against"}]),
+        (["trials", 0, "findings", 0, "related"], [{"finding": "a", "kind": "other"}]),
+        (["trials", 0, "findings", 0, "measurements", 0, "value"], float("nan")),
+        (["trials", 0, "in_original"], None),
+        (["limits"], None),
         (["payload", "size_bytes"], 0),
         (["payload", "size_bytes"], config.MAX_PAYLOAD_BYTES + 1),
         (["payload", "seed"], None),
@@ -287,6 +380,33 @@ def test_largest_export_can_be_opened_again(client, monkeypatch):
     content = export(client, run_all(client, configurations=settings), format="json").content
     assert len(content) < config.MAX_RECIPE_BYTES / 2
     assert len(check(client, content).json()["trials"]) == config.MAX_TRIALS
+
+
+def test_longest_texts_fit_into_an_export():
+    """An alarm in all planes that loses a channel in each of them, for every possible reason."""
+    places = tuple(Place(plane, ("R", "G", "B"), 0.101, 1.0) for plane in range(PLANES))
+    text = "; ".join(
+        f"plane {place.plane}: rows from 10.1% to 100.0% of the height, in the red, green and "
+        "blue channels"
+        for place in places
+    )
+    alarm = Finding("data_in_order", "anomaly", "", text, "", "", "", places=places)
+    spots = {
+        (plane, name): Spot(plane, "RGB".index(name), 1.0)
+        for plane in range(PLANES)
+        for name in "RGB"
+    }
+    causes = ("filled", "same", "dithering")
+
+    class Contradicting:
+        def reason(self, spot):
+            return None if spot.channel == 1 else causes[spot.plane % 3]
+
+    found = _weakened(alarm, spots, Contradicting(), measure(stable_scene()))
+    assert found.level == "anomaly"
+    assert len(found.reasons) == PLANES
+    # An export accepts 1,000 characters.
+    assert 800 < len(found.measured) < 1000
 
 
 def test_names_from_a_file_are_cleaned(client, saved):

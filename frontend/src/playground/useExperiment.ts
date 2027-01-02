@@ -1,5 +1,5 @@
 import { useCallback, useRef, useState } from 'react'
-import { api, ApiError, type ContentPayload, type Difference, type Experiment, type Recipe, type ReportFormat, type TestPayload, type Trial } from '../api/client'
+import { api, ApiError, type ContentPayload, type Difference, type Experiment, type Recipe, type ReportFormat, type RuleChange, type TestPayload, type Trial } from '../api/client'
 import { payloadBytes } from '../controls/useCapacity'
 import type { Case } from '../workspace/useCase'
 import { configuration as makeConfiguration, keyOf, letter, newSeed, SETS, type Configuration } from './configurations'
@@ -32,6 +32,10 @@ export interface Run {
   selected: number | null
   /** Figures that differ from the opened file, or null when there is nothing to compare. */
   differences: Difference[] | null
+  /** Results that differ because the rules changed after the file was made. */
+  ruleChanges: RuleChange[] | null
+  /** The opened file that this run repeats, with its own results. */
+  recorded: Recipe | null
 }
 
 export type DoneRow = Extract<Row, { status: 'done' }> & { index: number }
@@ -94,7 +98,7 @@ export function useExperiment(state: Case) {
     if (previous) api.removeExperiment(previous.id).catch(() => {}) // It expires on its own.
     setLatest({
       imageId, running: true, inputs: inputsOf(draft), seed, payload, experiment: null, selected: null,
-      differences: null,
+      differences: null, ruleChanges: null, recorded: recipe?.details ?? null,
       rows: configurations.map((configuration) => ({ configuration, status: 'waiting' })),
     })
     return state.run('experiment', async () => {
@@ -113,8 +117,8 @@ export function useExperiment(state: Case) {
           }
         }
         if (recipe) {
-          const { differences } = await api.readRecipe(recipe.file, experiment.id)
-          update((current) => ({ ...current, differences }))
+          const { differences, rule_changes: ruleChanges } = await api.readRecipe(recipe.file, experiment.id)
+          update((current) => ({ ...current, differences, ruleChanges }))
         }
       } catch (error) {
         if (!signal.aborted) throw error

@@ -99,13 +99,45 @@ export function ResultsPanel({
 }
 
 function Repetition({ run }: { run: Run }) {
-  const { differences } = run
+  return (
+    <>
+      <Differences run={run} />
+      <RuleChanges run={run} />
+    </>
+  )
+}
+
+/** Results that changed with the rules. They are neither errors nor differences of the image. */
+function RuleChanges({ run }: { run: Run }) {
+  const { ruleChanges, recorded } = run
+  if (!ruleChanges?.length || !recorded) return null
+  const { levels } = recorded.vocabulary
+  const results = ruleChanges.length === 1 ? '1 result differs' : `${ruleChanges.length} results differ`
+  return (
+    <details className="border-t border-line px-3 py-1.5">
+      <summary>
+        <span role="status">{results} because the rules changed since STEGOMINE {recorded.tool_version}</span>
+      </summary>
+      <ul tabIndex={0} aria-label="Changed rules" className="max-h-28 overflow-y-auto pt-1">
+        {ruleChanges.map(({ trial, finding, title, recorded: then, recalculated }) => (
+          <li key={`${trial} ${finding}`}>
+            <span className="text-muted">{trial === null ? 'Original: ' : `Number ${trial} in the file: `}</span>
+            {title}, recorded as {levels[then].label}, now {levels[recalculated].label}
+          </li>
+        ))}
+      </ul>
+    </details>
+  )
+}
+
+function Differences({ run }: { run: Run }) {
+  const { differences, ruleChanges } = run
   if (!differences) return null
   if (!differences.length)
     return (
       <p role="status" className="flex items-center gap-1.5 border-t border-line px-3 py-1.5 text-good">
         <CircleCheck aria-hidden className="size-4" />
-        Same result as the opened file
+        {ruleChanges?.length ? 'Same figures as the opened file' : 'Same result as the opened file'}
       </p>
     )
   return (

@@ -114,7 +114,8 @@ def run_trial(
         )
     with heavy:
         trial = runner.run(source.image.rgb, payload, settings, chosen)
-    return schemas.TrialOut.of(experiments.add_trial(experiment, trial), trial)
+    number = experiments.add_trial(experiment, trial)
+    return schemas.TrialOut.of(number, trial, experiment.findings)
 
 
 @router.post("/recipe")
@@ -125,13 +126,16 @@ def read_recipe(
 ) -> schemas.RecipeOut:
     """Check an exported file, and compare it with an experiment when one is given."""
     saved = recipe.parse(file.file.read(config.MAX_RECIPE_BYTES + 1))
-    differences = None
+    differences = changes = None
     if experiment_id is not None:
         repeated = export.collect(experiments.get(experiment_id), fingerprints=True)
         differences = recipe.differences(saved, repeated)
+        changes = recipe.rule_changes(saved, repeated)
     return schemas.RecipeOut(
         created_at=saved.created_at,
         tool_version=saved.tool_version,
+        format_version=saved.format_version,
+        recorded=saved,
         image=saved.image,
         payload=saved.payload,
         trials=[
@@ -139,6 +143,8 @@ def read_recipe(
             for trial in saved.trials
         ],
         differences=differences,
+        rule_changes=changes,
+        vocabulary=schemas.VocabularyOut.current(),
     )
 
 

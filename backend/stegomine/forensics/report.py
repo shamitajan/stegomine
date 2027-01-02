@@ -24,7 +24,18 @@ from ..core import views
 from ..core.image import LoadedImage
 from ..stego.engine import EmbedSettings
 from .compare import Comparison
-from .html import CHANNEL_NAMES, definitions, finding, glossary, page, percent, share, table
+from .html import (
+    CHANNEL_NAMES,
+    bullets,
+    definitions,
+    glossary,
+    grouped,
+    overview,
+    page,
+    percent,
+    share,
+    table,
+)
 
 # Files without this field come from version 1.4.0 or older. Later versions only added fields.
 FORMAT_VERSION = 2
@@ -88,6 +99,7 @@ def collect(
         "notice": NOTICE,
         "image": _properties(filename, image),
         "summary": asdict(analysis.summary),
+        "overview": asdict(analysis.overview),
         "findings": [asdict(item) for item in analysis.findings],
         "payloads": [
             {
@@ -276,10 +288,13 @@ def to_html(data: ReportData) -> bytes:
         f"<h1>Forensic report</h1><p class='sub'>{escape(image['filename'])}. "
         f"Created {escape(facts['created_at'])} by STEGOMINE {escape(facts['tool_version'])}.</p>",
         f"<p class='notice'>{escape(facts['notice'])}</p>",
-        "<h2>Findings</h2>",
+        "<h2>Result</h2>",
         f"<p><strong>{escape(facts['summary']['title'])}.</strong> "
         f"{escape(facts['summary']['text'])}</p>",
-        *map(finding, facts["findings"]),
+        "<h2>Lines of evidence</h2>",
+        overview(facts["overview"]),
+        "<h2>All findings</h2>",
+        grouped(facts["findings"]),
         "<h2>How to read these results</h2>",
         glossary(),
         "<h2>Images</h2><div class='row'>",
@@ -438,8 +453,7 @@ def to_html(data: ReportData) -> bytes:
                 if item["part_count"] > len(item["parts"])
             ),
         ]
-    methods = "".join(f"<li>{escape(text)}</li>" for text in facts["methods"])
-    sections.append(f"<h2>Methods</h2><ul>{methods}</ul>")
+    sections += ["<h2>Methods</h2>", bullets(facts["methods"])]
     return page(f"Forensic report: {image['filename']}", sections)
 
 

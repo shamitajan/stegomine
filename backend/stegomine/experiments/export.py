@@ -9,18 +9,32 @@ from typing import TYPE_CHECKING, Annotated, Any, Generic, Literal, TypeVar
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StringConstraints
 
 from .. import __version__, config
+from ..analysis.assessment import LIMITS, ONE_LINE, PLAYGROUND_SCOPE, in_original
 from ..analysis.colors import COLOR_METHOD
-from ..analysis.evidence import KINDS, LEVELS, Kind, Level
+from ..analysis.evidence import KINDS, LEVELS, Group, Kind, Level, LinkKind, ReasonKind
 from ..analysis.findings import NOTICE
 from ..analysis.weighted import BANDS, PLANES, WEIGHTED_METHOD
-from ..forensics.html import CHANNEL_NAMES, definitions, page, percent, share, table
+from ..forensics.html import (
+    CHANNEL_NAMES,
+    bullets,
+    definitions,
+    evidence_notes,
+    page,
+    percent,
+    share,
+    table,
+)
 
 if TYPE_CHECKING:
     from ..api.store import Experiment
 
 FORMAT = "stegomine-experiment"
-# Version 1 was written by STEGOMINE 1.1.0, and version 2 by 1.2.0 to 1.4.0. Both can still be read.
-FORMAT_VERSION = 3
+# Version 1 was written by STEGOMINE 1.1.0, version 2 by 1.2.0 to 1.4.0, and version 3 by 1.5.0. All
+# of them can still be read. Version 4 adds reasons, links, values with limits and rule versions.
+FORMAT_VERSION = 4
+ALREADY_THERE = (
+    "The unchanged image already had this result, so it says little about the hidden data."
+)
 METHODS = [
     "Data replaces bits of the chosen planes. Test data is random-looking and made from a seed.",
     "MSE and PSNR over all RGB values. SSIM with an 11 by 11 Gaussian window "
@@ -181,12 +195,46 @@ class ExportedReference(Strict):
     text: Text
 
 
-class ExportedFinding(ExportedFindingV2):
+class ExportedFindingV3(ExportedFindingV2):
     kind: Kind
     size: ExportedSize | None
     supported_by: Annotated[list[Name], Field(max_length=10)]
     contradicted_by: Annotated[list[Name], Field(max_length=10)]
     reference: ExportedReference | None
+
+
+class ExportedReason(Strict):
+    kind: ReasonKind
+    source: Name
+    text: Text
+    plane: Annotated[int, Field(ge=0, le=7)] | None
+    channels: Annotated[list[ChannelName], Field(max_length=3)]
+    start: Share | None
+    end: Share | None
+    where: Text
+
+
+class ExportedLink(Strict):
+    finding: Name
+    kind: LinkKind
+    text: Text
+    places: Annotated[list[ExportedPlace], Field(max_length=8)]
+
+
+class ExportedMeasurement(Strict):
+    plane: Annotated[int, Field(ge=0, lt=PLANES)]
+    channel: ChannelName
+    value: float
+    limit: float
+    reached: bool
+
+
+class ExportedFinding(ExportedFindingV3):
+    group: Group
+    rule_version: Annotated[int, Field(ge=1, le=10**6)]
+    reasons: Annotated[list[ExportedReason], Field(max_length=100)]
+    related: Annotated[list[ExportedLink], Field(max_length=20)]
+    measurements: Annotated[list[ExportedMeasurement], Field(max_length=3 * PLANES)]
 
 
 ChannelModel = TypeVar("ChannelModel", bound=ExportedChannelV1)
@@ -208,6 +256,10 @@ class ExportedTrialBase(ExportedMeasurements[ChannelModel, FindingModel]):
     embed_ms: float
     extract_ms: float
     pixels_sha256: Hash | None
+
+
+class ExportedTrial(ExportedTrialBase[ExportedChannel, ExportedFinding]):
+    in_original: Annotated[list[Name], Field(max_length=10)]
 
 
 class ExportedBase(Strict, Generic[ChannelModel, FindingModel]):
@@ -234,12 +286,26 @@ class ExportedExperimentV2(ExportedBase[ExportedChannel, ExportedFindingV2]):
     format_version: Literal[2]
 
 
-class ExportedExperiment(ExportedBase[ExportedChannel, ExportedFinding]):
+class ExportedExperimentV3(ExportedBase[ExportedChannel, ExportedFindingV3]):
     format_version: Literal[3]
 
 
-VERSIONS = {1: ExportedExperimentV1, 2: ExportedExperimentV2, 3: ExportedExperiment}
-AnyExperiment = ExportedExperimentV1 | ExportedExperimentV2 | ExportedExperiment
+class ExportedExperiment(ExportedBase[ExportedChannel, ExportedFinding]):
+    format_version: Literal[4]
+    scope: Text
+    limits: Annotated[list[Text], Field(max_length=20)]
+    trials: Annotated[list[ExportedTrial], Field(min_length=1, max_length=config.MAX_TRIALS)]
+
+
+VERSIONS = {
+    1: ExportedExperimentV1,
+    2: ExportedExperimentV2,
+    3: ExportedExperimentV3,
+    4: ExportedExperiment,
+}
+AnyExperiment = (
+    ExportedExperimentV1 | ExportedExperimentV2 | ExportedExperimentV3 | ExportedExperiment
+)
 
 
 def _plain(item: Any) -> Any:
@@ -271,6 +337,8 @@ def collect(
         created_at=(now or datetime.now(UTC)).replace(microsecond=0),
         notice=NOTICE,
         methods=METHODS,
+        scope=PLAYGROUND_SCOPE,
+        limits=list(LIMITS),
         image=ExportedImage(
             filename=experiment.filename,
             width=experiment.width,
@@ -303,6 +371,7 @@ def collect(
                 "quality": _plain(trial.quality),
                 "channels": _plain(trial.channels),
                 "findings": _plain(trial.findings),
+                "in_original": list(in_original(experiment.findings, trial.findings)),
                 "embed_ms": trial.embed_ms,
                 "extract_ms": trial.extract_ms,
                 "pixels_sha256": trial.pixels_sha256 if show else None,
@@ -320,6 +389,21 @@ def describe(settings: ExportedSettings) -> str:
     planes = ", ".join(str(plane) for plane in settings.planes)
     word = "plane" if settings.bits == 1 else "planes"
     return f"{settings.channels}, {word} {planes}, {settings.placement}"
+
+
+def _evidence(findings: list[ExportedFinding], in_original: list[str]) -> list[str]:
+    """Reasons and related findings of every test that is not ordinary."""
+    sections = []
+    for item in findings:
+        if item.level == "ordinary":
+            continue
+        lines = evidence_notes(item.model_dump())
+        if item.id in in_original:
+            lines.append(ALREADY_THERE)
+        if lines:
+            sections.append(f"<h4>{escape(item.title)}</h4>")
+            sections += [f"<p>{line}</p>" for line in lines]
+    return sections
 
 
 def _level(findings: list[ExportedFinding], finding_id: str) -> str:
@@ -390,12 +474,16 @@ def to_html(data: ExportedExperiment) -> bytes:
             ],
         ),
         "<p>“Nothing unusual” does not mean that hidden data cannot be found.</p>",
+        f"<p>{escape(data.scope)}</p>",
+        f"<p>{escape(ONE_LINE)}</p>",
     ]
     if unseen:
         sections.append(
             "<p>Only the check of JPEG colors can notice data in planes 6 and 7 "
             f"(number {', '.join(unseen)}).</p>"
         )
+    if evidence := _evidence(original.findings, []):
+        sections += ["<h2>Original image</h2>", *evidence]
     for trial in data.trials:
         planes = [p for p in sorted({0, *trial.settings.planes}) if p < PLANES]
         quality = trial.quality
@@ -429,6 +517,7 @@ def to_html(data: ExportedExperiment) -> bytes:
                     for item in trial.findings
                 ],
             ),
+            *_evidence(trial.findings, trial.in_original),
             "<h3>By channel</h3>",
             table(
                 [
@@ -454,6 +543,6 @@ def to_html(data: ExportedExperiment) -> bytes:
                 ],
             ),
         ]
-    methods = "".join(f"<li>{escape(text)}</li>" for text in data.methods)
-    sections.append(f"<h2>Methods</h2><ul>{methods}</ul>")
+    sections += ["<h2>Known limits of the pixel tests</h2>", bullets(data.limits)]
+    sections += ["<h2>Methods</h2>", bullets(data.methods)]
     return page(f"Algorithm Playground results: {image.filename}", sections)

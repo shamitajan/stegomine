@@ -3,6 +3,7 @@
 import gc
 import io
 import tracemalloc
+from dataclasses import replace
 
 import numpy as np
 import pytest
@@ -311,7 +312,7 @@ def test_palette_files_give_no_result():
 
 
 def test_other_findings_stay_the_same(monkeypatch):
-    """The search only adds its own result."""
+    """The search only adds its own result, and links to it."""
     image = opened(put(picture(), np.resize(secret(200), 1600 * 12), 30_030))
     with_search = analyze(image)
     monkeypatch.setattr("stegomine.analysis.analyze.search_repeats", lambda image: ())
@@ -319,9 +320,11 @@ def test_other_findings_stay_the_same(monkeypatch):
     assert with_search.repeats and not without.repeats
     for name in ("channels", "colors", "metadata", "detection", "layouts", "texts"):
         assert getattr(with_search, name) == getattr(without, name)
-    assert [item for item in with_search.findings if item.id != "repeated_bits"] == [
-        item for item in without.findings if item.id != "repeated_bits"
-    ]
+
+    def others(result):
+        return [replace(item, related=()) for item in result.findings if item.id != "repeated_bits"]
+
+    assert others(with_search) == others(without)
 
 
 def test_api_and_report(client):  # noqa: F811

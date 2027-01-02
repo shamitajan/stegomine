@@ -15,6 +15,11 @@ export async function saveDownload(page: Page, action: () => Promise<void>) {
   const [download] = await Promise.all([page.waitForEvent('download'), action()])
   return { name: download.suggestedFilename(), data: readFileSync(await download.path()) }
 }
+/** Shows the checks without a find, which are folded at first. */
+export async function unfold(page: Page) {
+  const quiet = page.getByText(/^Nothing found \(\d+\)$/)
+  if (await quiet.count()) await quiet.click()
+}
 /** Open the app for each test, and fail it on any page error or blocked resource. */
 export function watchPage() {
   const problems = new WeakMap<Page, string[]>()
