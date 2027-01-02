@@ -687,7 +687,18 @@ def describe_repeat(hit: RepeatHit) -> str:
     )
 
 
-def repeated_bits(repeats: tuple[RepeatHit, ...]) -> Finding:
+def repeated_bits(repeats: tuple[RepeatHit, ...], *, palette: bool = False) -> Finding:
+    if palette:
+        return Finding(
+            "repeated_bits",
+            "no_result",
+            REPEATED_TITLE,
+            "Not searched in images with a color palette",
+            "Never reported for images with a color palette.",
+            "In a file with a color palette, the number of a color decides all of its bits. "
+            "Equal rows of bits then come from the picture itself.",
+            "The same few colors return all over such a picture, and their low bits with them.",
+        )
     shown = [f"{describe_layout(hit.layout)}: {describe_repeat(hit)}" for hit in repeats]
     more = f"; and {len(shown) - 3} more" if len(shown) > 3 else ""
     return Finding(
@@ -701,8 +712,8 @@ def repeated_bits(repeats: tuple[RepeatHit, ...]) -> Finding:
         "This is visible without knowing the data, so also when it is encrypted. Data that is "
         "stored once, scattered data and copies with regular gaps between the bits are not found.",
         "Repeated bits do not prove hidden data. Watermarks, copied or overlaid parts and editing "
-        "programs can leave them too. Tiles and textures that repeat with their whole colors are "
-        "left out.",
+        "programs can leave them too, and so can patterns that a formula draws. Tiles and "
+        "textures that repeat with their whole colors are left out.",
         kind="observation",
     )
 
@@ -909,7 +920,7 @@ def interpret(
         *statistical_findings(channels, colors, palette=palette),
         readable_layouts(layouts),
         text_elsewhere(texts),
-        repeated_bits(repeats),
+        repeated_bits(repeats, palette=palette),
     ]
     if transparency:
         others.append(_transparency(transparency))

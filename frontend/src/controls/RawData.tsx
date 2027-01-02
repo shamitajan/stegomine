@@ -173,6 +173,9 @@ export function RawData({ state }: { state: Case }) {
           ))}
         </ul>
       )}
+      {hits && image.color_mode === 'palette' && (
+        <p className="text-xs text-muted">Repeated bits are not searched in an image with a color palette.</p>
+      )}
       {hits?.some((hit) => 'parts' in hit) && (
         <p className="text-xs text-muted">
           Repeated bits do not prove hidden data. Watermarks, copied parts and editing programs can leave them too.

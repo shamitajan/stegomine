@@ -470,7 +470,12 @@ def _rows_of_bits(values: _Values) -> Iterator[tuple[int, np.ndarray]]:
 def search_repeats(
     image: LoadedImage, orders: Sequence[str] = ("rows",), limit: float = LIMIT
 ) -> tuple[RepeatHit, ...]:
-    """Bits that are stored at least twice, the strongest evidence first."""
+    """Bits that are stored at least twice, the strongest evidence first.
+
+    In a palette file the same few colors decide all bits, so those say nothing about hidden data.
+    """
+    if image.has_palette:
+        return ()
     finds: list[_Find] = []
     red, green, blue = (image.rgb[:, :, channel] for channel in range(3))
     gray = np.array_equal(red, green) and np.array_equal(red, blue)

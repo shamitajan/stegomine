@@ -1,17 +1,20 @@
 """Data that is stored more than once is found where it is, and pictures that repeat are not."""
 
 import gc
+import io
 import tracemalloc
 
 import numpy as np
 import pytest
 from conftest import noise, photo, png_bytes
+from PIL import Image
 from test_api import app, client, upload  # noqa: F401
 from test_raw import opened
 
 from stegomine.analysis import repeats
 from stegomine.analysis.analyze import analyze
 from stegomine.analysis.repeats import PLANES, search_repeats
+from stegomine.core.image import load_png
 from stegomine.stego.raw import RawReader
 
 HEIGHT, WIDTH = 240, 320
@@ -288,6 +291,23 @@ def test_finding_and_summary():
     assert clean.repeats == ()
     assert by_id(clean)["repeated_bits"].level == "ordinary"
     assert by_id(clean)["repeated_bits"].measured == "None"
+
+
+def test_palette_files_give_no_result():
+    """The colors of this pattern alone would look like repeated bits."""
+    y, x = np.mgrid[:120, :200]
+    index = ((x * 3 + y * 7 + (x * y) % 13) % 64).astype(np.uint8)
+    colors = np.array([(i * 4, 255 - i * 3, 80 + i) for i in range(64)], np.uint8)
+    assert search_repeats(opened(colors[index]))
+    file = Image.fromarray(index, "L").convert("P")
+    file.putpalette(colors.tobytes())
+    output = io.BytesIO()
+    file.save(output, "PNG")
+    image = load_png(output.getvalue())
+    assert image.has_palette and np.array_equal(image.rgb, colors[index])
+    result = analyze(image)
+    assert by_id(result)["repeated_bits"].level == "no_result"
+    assert result.summary.level == "no_result"
 
 
 def test_other_findings_stay_the_same(monkeypatch):

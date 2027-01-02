@@ -343,11 +343,14 @@ were stored twice.
   when the higher bits of both values differ while the bits of the plane are the same. Each pair of values counts only a few
   times. Differences that are always the same, as in a part that was made lighter, count little, and so do bits that follow
   from the higher ones. A find needs 100 points, about one for each bit.
+- **Images with a color palette** give no result. The same few colors return all over the picture, and their bits with them.
 - **Result:** the channels, the plane, the length and number of copies, and the first and last pixel of up to 20 places. The start
   can be a few pixels early, because the bits in front of the data can be equal by chance.
 
 The finding "Repeated bits" is only an observation. **Repeated bits do not prove hidden data.** Watermarks, overlaid or copied
-parts and editing programs can leave them too.
+parts and editing programs can leave them too. Pictures that a formula draws, such as `x * y` or `x + 3 * y` with values that start
+again at 0, can also raise this finding, because their low bits repeat sooner than their colors. No picture of the
+development sets did.
 
 **What is not found:** data that is stored once, scattered data, copies with a regular gap between the bits, such as every second
 value, and data in the transparency channel or in planes 5 to 7. Blocks under 64 bytes, two copies of a short block, pictures with few
