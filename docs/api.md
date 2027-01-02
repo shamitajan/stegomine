@@ -174,7 +174,7 @@ it, are `null` unless `fingerprints` is true, because they let anyone with the f
 Someone who also has the original image could still test guesses of a short message against the
 figures.
 
-`recipe` takes the file, up to 2 MB, and an optional `experiment_id`. Unknown, missing or
+`recipe` takes the file, up to 2 MiB (2,097,152 bytes), and an optional `experiment_id`. Unknown, missing or
 out-of-range fields are refused. With an experiment, `differences` lists every figure that is not the
 same. Pixels, counts and MSE must be equal. SSIM and chi-square values may differ by one millionth,
 other decimals by one billionth. Times are never compared.

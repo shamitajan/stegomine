@@ -119,6 +119,16 @@ STEGOMINE then says "Same result" or lists each figure that differs. Times are n
 Version 1.6.0 writes file version 4, which also holds the reasons, related tests, values with their limits, and the known limits of the tests. Older
 versions of STEGOMINE cannot open it.
 
+**File size.** Sizes are counted in MiB (1 MiB = 1,048,576 bytes), not in MB (1,000,000 bytes).
+
+| | Size |
+| --- | --- |
+| Largest file that STEGOMINE opens | 2 MiB (2,097,152 bytes) |
+| Acceptance limit for an export with all 12 configurations, checked by a test | less than 1 MiB (1,048,576 bytes) |
+| Measured export with 12 configurations, file version 4 | 1,013,287 bytes, which is 0.97 MiB or 1.01 MB |
+
+The measured size belongs to one test picture. Other pictures give slightly different sizes, because the texts and numbers differ.
+
 ## Compatibility with STEGOMINE 1.0.0
 
 | Image | In 1.0.0 |
