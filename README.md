@@ -66,8 +66,8 @@ an **estimate**. Only data whose own checksums match is confirmed. The results a
 | **Statistical anomaly** | A measurement is unusual. This is not proof, and not a probability |
 | **Mixed signals** | Only part of the evidence points to a change. Many ordinary images give this |
 
-In a test with 5,370 ordinary images, 0.6% showed a statistical anomaly although nothing was hidden. It was 4% of the
-screenshots and 3% of the artwork, and one in five in an earlier collection of artwork. LSB matching is found in most
+In a test with 5,370 ordinary images, 0.8% showed a statistical anomaly although nothing was hidden. It was 7% of the
+screenshots and 4% of the artwork, and one in five in an earlier collection of artwork. LSB matching is found in most
 photographs that came unchanged from a JPEG file, and practically never after resizing or recoloring.
 Small scattered payloads are usually missed elsewhere.
 
@@ -77,7 +77,8 @@ versions up to 1.5.0 cannot do. Scattered text is not found. Data that is stored
 99% of the photographs, but only in 77% of the screenshots and less in pictures with few colors. Such repetition does not
 prove hidden data, and encrypted data that is stored once is not recognized.
 An ordinary result never means that hidden data cannot be found. See the
-[full results](docs/benchmark.md), [text at any position](docs/benchmark-1.6.0-text.md) and [repeated data](docs/benchmark-1.6.0-repeats.md).
+[full results](docs/benchmark.md), [text at any position](docs/benchmark-1.6.0-text.md), [repeated data](docs/benchmark-1.6.0-repeats.md) and
+[false alarms](docs/benchmark-1.6.0-alarms.md).
 
 ## Install and run
 
@@ -175,6 +176,7 @@ This runs the linter, the engine and API tests, the interface build and the brow
 - [Hiding and recovering data](docs/steganography.md)
 - [Analysis methods](docs/analysis.md)
 - [Detection benchmark](docs/benchmark.md)
+- [False alarms in the version in work](docs/benchmark-1.6.0-alarms.md)
 - [Baseline of 1.5.0 on newer pictures and texts](docs/benchmark-1.6.0-baseline.md)
 - [Payload format](docs/payload-format.md)
 - [Security](docs/security.md)

@@ -190,7 +190,7 @@ and the finding names the reason.
 The price: data is reported only as mixed signals when a program avoided the areas of one color, or chose only
 colors that JPEG can produce. A few pictures with small payloads also change from an alarm to mixed signals.
 
-### Pixels with the same surroundings
+### Bits that follow from the picture
 
 Hidden data replaces bits by others that do not follow from the picture. So pixels that agree in everything else must
 then often differ in the suspicious bit: in half of all pairs when every bit was replaced, and less often for less data.
@@ -202,10 +202,11 @@ an alarm, and can only weaken it.
    When data in order is reported in such rows, but the plane has exceptions in other rows, the alarm stays.
 2. **A filled plane with exceptions:** in one of the other three low planes fewer than 0.1% of the pairs differ. Something
    changed bits after the plane was filled, or data lies next to a filled plane, so the alarm stays as it is.
-3. **The comparison:** pixels are grouped by their own higher bits, by those of the 8 pixels around them, and by both
+3. **The comparison of surroundings, switched off:** pixels are grouped by their own higher bits, by those of the 8 pixels around them, and by both
    and the place in a 4 by 4 pattern. An alarm is contradicted when the pixels of a group differ in less than 40% of the
    pairs that the estimated amount of data requires. It is not used when 256 or fewer colors remain without the
-   suspicious planes.
+   suspicious planes. STEGOMINE does not use this step at present, because it lost one large payload in a test. See
+   [Fewer false alarms](benchmark-1.6.0-alarms.md).
 4. **Ordered dithering:** the lowest plane that holds the picture looks random after such a reduction of colors, but the
    place in a pattern of 8 by 8 pixels decides part of it.
 
@@ -225,12 +226,11 @@ cause a finding. The findings above use the more exact estimate of replaced bits
 
 ## Evaluation
 
-In a test with 5,370 ordinary images made from 2,211 pictures, 0.6% showed a statistical anomaly although
-nothing was hidden. Screenshots had 3.8% and artwork 3.1%. In 1.5.0 these rates were 0.8%, 7.1% and 4.1%. The checks against the
-picture were chosen with these pictures, too, so new ones can give a higher rate. With other pictures, 1.5.0 gave 1.2%, and 21.7% in
+In a test with 5,370 ordinary images made from 2,211 pictures, 0.8% showed a statistical anomaly although
+nothing was hidden. Screenshots had 7.1% and artwork 4.1%. With other pictures, the same rules gave 1.2%, and 21.7% in
 artwork, so the rate depends much on the collection. LSB matching with 1% of the values was found in 98% to 100% of the
 photographs that came unchanged from a JPEG file, and in none of those that were resized, recolored or reduced. The rules
-of 1.5.0 were fixed before these pictures were measured.
+were fixed before these pictures were measured. The new checks against the picture change nothing in this test, which has no pictures with reduced colors.
 
 [Detection benchmark](benchmark.md) has the full results, the method and the weak groups.
 

@@ -24,7 +24,17 @@
 - The analysis takes 0.08 to 0.2 s more at 1 megapixel and 2.3 s more at 24. New in the API: `raw/search-repeats`, and `repeats` in the
   analysis and the JSON report. All other results stay the same
 
+- **Fewer false alarms:** every alarm of the pixel tests is now checked against the picture itself. Bits that follow from the higher bits
+  of each pixel or from a dithering pattern are not hidden data. Such an alarm becomes "Mixed signals" and names the reason, or the
+  finding says which planes and channels were not counted
+- **Measured on new pictures:** false alarms fall from 63% to 2.5% with ordered dithering and from 41% to 4.5% with 16-bit color, where the
+  target was 3%. 13 of 13,038 finds of hidden data are lost. Screenshots and artwork keep their false alarms, because the
+  check that helped there lost one large payload and is switched off. See [Fewer false alarms](docs/benchmark-1.6.0-alarms.md)
+- An analysis with an alarm takes about 0.2 s longer. The searches for text and repeated bits give the same results as before
+
 ### Benchmark
+- **False alarms:** the commands `alarms` and `compare-alarms` measure false alarms and lost finds of two versions in 17 categories,
+  with limits for both. `collect` chose the new set `validation-6` by rules that were written before its download
 - **Repeated data:** the command `repeats` hides 49 kinds of repeated data and also measures nine kinds of pictures that repeat by nature.
   New sets: `tuning-4` with pixel art, palette images and textures, and `validation-5` with textures
 - **Two new sets:** `validation-4` for checking new rules and `test-4`, which stays unmeasured until the next rules are fixed. Pixel

@@ -13,7 +13,8 @@ rules were fixed before the test pictures and texts were measured, and each vers
   the pictures of 1.4.0). Screenshots are worst with 7.1%, then artwork with 4.1%.
 - **Later work:** the next version also finds text at other positions, see
   [Text at any position](benchmark-1.6.0-text.md), and data that is stored more than once, see
-  [Repeated data](benchmark-1.6.0-repeats.md). This page describes 1.5.0.
+  [Repeated data](benchmark-1.6.0-repeats.md). It also raises fewer false alarms, see
+  [Fewer false alarms](benchmark-1.6.0-alarms.md). This page describes 1.5.0.
 - **Not found, as before:** text at a random position, scattered text, and compressed or encrypted data without a known
   file type.
 - **The price:** of the texts that 1.4.0 found, 60 are missed now, mostly with 12 characters. 21,172 are newly found. The
