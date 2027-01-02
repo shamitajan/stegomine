@@ -317,7 +317,7 @@ The result names the layout, the pixel and the length, with the strength "Readab
 text at another position", which is only an observation: text can get into a picture without any intent to hide it.
 
 **One piece only.** This search finds text whose characters follow each other without a gap. It is no search for scattered or
-repeated data, and the result says nothing about either. If a text is repeated, the finding can show one long text,
+repeated data, and the result says nothing about either. The next search looks for repeated data. If a text is repeated, the finding can show one long text,
 and remains of it in other layouts. Scattered
 text, text with regular gaps and random data that repeats are not found.
 
@@ -328,6 +328,31 @@ a text. See [Text at any position](benchmark-1.6.0-text.md).
 **What is missed.** Short texts under 40 characters are found less often. Random characters that happen to be readable
 directly before or after a text are shown as part of it. All eight planes together and the lowest four are not searched,
 and neither are compressed and encrypted data, files and long runs of letters without words.
+
+## Repeated bits
+
+Some programs write their data again and again, to fill the picture or to survive damage. Equal copies can be found without
+knowing what they hold, so this also works for encrypted and compressed data. Encryption does not hide that the same bytes
+were stored twice.
+
+- **Layouts:** planes 0 to 4, each in all three channels together, in red, green and blue alone, and in every combination that
+  shows the same distance. The analysis reads by rows. **Search common layouts** in Extract also reads by columns.
+- **How copies are found:** a short pattern marks about one place in 64, and the 64 bits behind each mark are compared. Equal ones
+  give the distance between two copies. Then the unbroken row of equal bits with this distance is measured.
+- **How pictures that repeat are left out:** in tiles, textures and copied parts, the whole colors repeat. So a place only counts
+  when the higher bits of both values differ while the bits of the plane are the same. Each pair of values counts only a few
+  times. Differences that are always the same, as in a part that was made lighter, count little, and so do bits that follow
+  from the higher ones. A find needs 100 points, about one for each bit.
+- **Result:** the channels, the plane, the length and number of copies, and the first and last pixel of up to 20 places. The start
+  can be a few pixels early, because the bits in front of the data can be equal by chance.
+
+The finding "Repeated bits" is only an observation. **Repeated bits do not prove hidden data.** Watermarks, overlaid or copied
+parts and editing programs can leave them too.
+
+**What is not found:** data that is stored once, scattered data, copies with a regular gap between the bits, such as every second
+value, and data in the transparency channel or in planes 5 to 7. Blocks under 64 bytes, two copies of a short block, pictures with few
+colors and areas of one color are found less often. Damaged copies are found as long as rows of more than 64 bits are left
+unchanged.
 
 ## File contents
 

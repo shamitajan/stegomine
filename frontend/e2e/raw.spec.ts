@@ -129,3 +129,30 @@ test('text that starts anywhere is found with its place, and saved', async ({ pa
   await expect(findings.getByText('Readable text at another position')).toBeVisible()
   await expect(findings.getByText(/3 bits skipped, from column 334 and row 0: readable text, 54 bytes/)).toBeVisible()
 })
+
+test('data that is stored again and again is found without being readable', async ({ page }) => {
+  // Bytes without any pattern, like encrypted data.
+  let state = 1
+  const block = Buffer.from(Array.from({ length: 300 }, () => (state = (state * 48271) % 2147483647) >> 12 & 255))
+  const bits = [...block].map((byte) => byte.toString(2).padStart(8, '0')).join('')
+  let index = 0
+  await open(page, samplePng(480, 320, 8, [], (x, y, value) => {
+    const place = index++ - 24_000
+    const shade = (value + ((x * 7 + y * 13) ^ (x * y)) % 5) & 255
+    return place < 0 || place >= bits.length * 20 ? shade : (shade & ~1) | Number(bits[place % bits.length])
+  }))
+  await page.getByRole('button', { name: 'Search common layouts' }).click()
+  await expect(raw(page).getByText('1 place with bits that are stored more than once.')).toBeVisible()
+  await expect(raw(page).getByText(/^Repeated bits do not prove hidden data/)).toBeVisible()
+  await expect(raw(page).getByRole('button', { name: /^Repeated bits: 300 bytes, 20 times/ })).toBeVisible()
+  const saved = await saveDownload(page, () => page.getByRole('button', { name: 'Save 300 bytes as a .bin file' }).click())
+  const stream = [...saved.data].map((byte) => byte.toString(2).padStart(8, '0')).join('')
+  // In front of the data, a few bits can be equal by chance.
+  expect((bits + bits).includes(stream.slice(10))).toBe(true)
+
+  await choose(page, 'Analyze')
+  await page.getByRole('button', { name: 'Analyze image' }).click()
+  const findings = page.getByRole('region', { name: 'Findings' })
+  await expect(findings.getByText('Repeated bits', { exact: true })).toBeVisible()
+  await expect(findings.getByText(/300 bytes, 20 times, in one place from column/)).toBeVisible()
+})

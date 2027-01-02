@@ -15,6 +15,7 @@ from .. import __version__, config
 from ..analysis.analyze import Analysis, analyze
 from ..analysis.content import identify
 from ..analysis.layouts import preview, printable, search
+from ..analysis.repeats import search_repeats
 from ..analysis.text_search import search_text, stored_payloads
 from ..core import views
 from ..core.filenames import safe_filename
@@ -390,6 +391,15 @@ def search_texts(store: Store, image_id: str) -> list[schemas.TextHitOut]:
         known = stored_payloads(engine.detect(item.image.rgb))
         texts = item.result("texts", lambda: search_text(item.image, layouts, known))
     return [schemas.TextHitOut.model_validate(text) for text in texts]
+
+
+@router.post("/images/{image_id}/raw/search-repeats")
+def find_repeats(store: Store, image_id: str) -> list[schemas.RepeatHitOut]:
+    """Bits that are stored more than once. The analysis only reads rows, this also columns."""
+    item = store.get(image_id)
+    with heavy:
+        hits = item.result("repeats", lambda: search_repeats(item.image, ("rows", "columns")))
+    return [schemas.RepeatHitOut.model_validate(hit) for hit in hits]
 
 
 def _read_raw(store: ImageStore, image_id: str, options: schemas.RawIn) -> tuple[int, bytes]:

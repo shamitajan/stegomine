@@ -29,6 +29,7 @@ from .evidence import (
 from .layouts import LayoutHit, describe_content, describe_layout
 from .metadata import Metadata
 from .rates import RATES
+from .repeats import RepeatHit
 from .statistics import ChannelStatistics
 from .structure import LARGE_BYTES, PixelData, SectionNote
 from .text_search import TextHit
@@ -40,6 +41,7 @@ ORDER_TITLE = "Data stored in order"
 CHI_TITLE = "Evenness of value pairs (chi-square)"
 PAIRS_TITLE = "Estimated LSB replacement (sample pairs)"
 COLORS_TITLE = "Colors that JPEG cannot produce"
+REPEATED_TITLE = "Repeated bits"
 FLAT_AREAS, FEW_COLORS = "Areas of one color", "Number of different colors"
 
 CHI_THRESHOLD = 0.95
@@ -673,6 +675,38 @@ def text_elsewhere(texts: tuple[TextHit, ...]) -> Finding:
     )
 
 
+def describe_repeat(hit: RepeatHit) -> str:
+    """Length, number and place of the copies."""
+    size = f"{hit.block_bits:,} bits" if hit.block_bits % 8 else f"{hit.block_bits // 8:,} bytes"
+    often = f"{hit.copies:,.1f}".removesuffix(".0")
+    first, place = hit.parts[0], f"in {hit.part_count:,} places, the first"
+    return (
+        f"{size}, {often} times, {place if hit.part_count > 1 else 'in one place'} from column "
+        f"{first.column:,} and row {first.row:,} to column {first.end_column:,} and row "
+        f"{first.end_row:,}"
+    )
+
+
+def repeated_bits(repeats: tuple[RepeatHit, ...]) -> Finding:
+    shown = [f"{describe_layout(hit.layout)}: {describe_repeat(hit)}" for hit in repeats]
+    more = f"; and {len(shown) - 3} more" if len(shown) > 3 else ""
+    return Finding(
+        "repeated_bits",
+        "suspected" if repeats else "ordinary",
+        REPEATED_TITLE,
+        "; ".join(shown[:3]) + more if shown else "None",
+        "Suspected when the same row of bits is stored at least twice in one of the planes 0 to 4, "
+        "although the higher bits of the picture differ there.",
+        "Some programs write their data again and again to fill the picture or to survive damage. "
+        "This is visible without knowing the data, so also when it is encrypted. Data that is "
+        "stored once, scattered data and copies with regular gaps between the bits are not found.",
+        "Repeated bits do not prove hidden data. Watermarks, copied or overlaid parts and editing "
+        "programs can leave them too. Tiles and textures that repeat with their whole colors are "
+        "left out.",
+        kind="observation",
+    )
+
+
 def file_structure(metadata: Metadata) -> list[Finding]:
     trailing = metadata.trailing
     unknown = metadata.unknown_chunks
@@ -866,6 +900,7 @@ def interpret(
     layouts: tuple[LayoutHit, ...],
     transparency: Transparency | None = None,
     texts: tuple[TextHit, ...] = (),
+    repeats: tuple[RepeatHit, ...] = (),
     *,
     palette: bool = False,
 ) -> tuple[Finding, ...]:
@@ -874,6 +909,7 @@ def interpret(
         *statistical_findings(channels, colors, palette=palette),
         readable_layouts(layouts),
         text_elsewhere(texts),
+        repeated_bits(repeats),
     ]
     if transparency:
         others.append(_transparency(transparency))
@@ -921,13 +957,21 @@ def summarize(findings: tuple[Finding, ...], *, palette: bool = False) -> Summar
             "Confirmed STEGOMINE payload",
             "The image holds a valid STEGOMINE header. Recovery then verifies the content.",
         )
-    if "suspected" in levels:
+    suspected = [finding for finding in findings if finding.level == "suspected"]
+    if [finding.id for finding in suspected] == ["repeated_bits"]:
+        return Summary(
+            "suspected",
+            "Suspected hidden data",
+            "The same bits are stored more than once, although the picture does not repeat there. "
+            "This can be hidden data, but also a watermark or the work of an editing program.",
+        )
+    if suspected:
         return Summary(
             "suspected",
             "Suspected hidden data",
             "The pixels hold a complete file, and its own checksums match. Who stored it, and why, "
             "remains open."
-            if any(item.kind == "confirmed" for item in findings if item.level == "suspected")
+            if any(item.kind == "confirmed" for item in suspected)
             else "The file holds data that does not belong to the picture. It may be harmless.",
         )
     if "anomaly" in levels:

@@ -16,6 +16,7 @@ Errors have one shape: `{"error": {"code", "message", "details"}}`.
 | `POST /images/{id}/analyze` | Statistics, metadata, findings and a summary |
 | `POST /images/{id}/raw/search` | Try common layouts and list those with readable data |
 | `POST /images/{id}/raw/search-text` | List readable text that starts anywhere else in the picture |
+| `POST /images/{id}/raw/search-repeats` | List bits that are stored more than once, by rows and by columns |
 | `POST /images/{id}/raw/preview` | Describe the bytes of one layout and show the first 256 |
 | `POST /images/{id}/raw/file` | Save up to 10 MB of one layout as a `.bin` file |
 | `GET /images/{id}/view` | PNG of a `channel` (`RGB`, `R`, `G`, `B`, or `A` for transparency) and optional `plane` (0 to 7) |
@@ -123,6 +124,10 @@ returns the results of the search as `layouts`.
 `raw/search-text` gives the same fields for text that starts later in the picture, and also `column` and `row` of
 the pixel with its first bit, counted from 0. Send `layout` and `offset` of a result to `raw/preview` or `raw/file` to read it.
 `analyze` returns these results as `texts`.
+
+`raw/search-repeats` gives `layout` and `offset` of the first copy, `block_bits` (the length of one copy), `copies`, `share` (the part
+of the layout that they fill), `evidence` in bits and `content` of one copy. `parts` lists up to 20 places with their first and last
+pixel and their number of copies, and `part_count` counts all places. `analyze` returns the results by rows as `repeats`.
 
 ## Messages
 

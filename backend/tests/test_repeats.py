@@ -5,10 +5,12 @@ import tracemalloc
 
 import numpy as np
 import pytest
-from conftest import noise, photo
+from conftest import noise, photo, png_bytes
+from test_api import app, client, upload  # noqa: F401
 from test_raw import opened
 
 from stegomine.analysis import repeats
+from stegomine.analysis.analyze import analyze
 from stegomine.analysis.repeats import PLANES, search_repeats
 from stegomine.stego.raw import RawReader
 
@@ -262,3 +264,77 @@ def test_memory_is_released():
     tracemalloc.stop()
     assert kept < 200_000
     assert highest < 40_000_000
+
+
+def by_id(result):
+    return {item.id: item for item in result.findings}
+
+
+def test_finding_and_summary():
+    pixels = put(picture(), np.resize(secret(200), 1600 * 12), 30_030)
+    result = analyze(opened(pixels))
+    finding = by_id(result)["repeated_bits"]
+    assert (finding.level, finding.kind) == ("suspected", "observation")
+    assert "200 bytes, 12 times, in one place from column" in finding.measured
+    assert "do not prove" in finding.innocent_explanation
+    assert result.summary.level == "suspected"
+    assert "watermark" in result.summary.text
+    for start in (100_000, 150_000):
+        put(pixels, np.resize(secret(200), 1600), start)
+    measured = by_id(analyze(opened(pixels)))["repeated_bits"].measured
+    assert "in 3 places, the first from column" in measured
+
+    clean = analyze(opened(picture()))
+    assert clean.repeats == ()
+    assert by_id(clean)["repeated_bits"].level == "ordinary"
+    assert by_id(clean)["repeated_bits"].measured == "None"
+
+
+def test_other_findings_stay_the_same(monkeypatch):
+    """The search only adds its own result."""
+    image = opened(put(picture(), np.resize(secret(200), 1600 * 12), 30_030))
+    with_search = analyze(image)
+    monkeypatch.setattr("stegomine.analysis.analyze.search_repeats", lambda image: ())
+    without = analyze(image)
+    assert with_search.repeats and not without.repeats
+    for name in ("channels", "colors", "metadata", "detection", "layouts", "texts"):
+        assert getattr(with_search, name) == getattr(without, name)
+    assert [item for item in with_search.findings if item.id != "repeated_bits"] == [
+        item for item in without.findings if item.id != "repeated_bits"
+    ]
+
+
+def test_api_and_report(client):  # noqa: F811
+    text = b"<img src=x onerror=alert(1)> Meet at the north gate at nine, and bring the map.\0"
+    bits = np.unpackbits(np.frombuffer(text, np.uint8))
+    pixels = put(picture(), np.resize(bits, len(bits) * 30), 24_000)
+    down = put(pixels, np.resize(secret(300), 2400 * 9), 200, "B", 2, "columns")
+    image = upload(client, png_bytes(down)).json()["id"]
+    hits = client.post(f"/api/v1/images/{image}/raw/search-repeats").json()
+    assert [(hit["layout"]["order"], hit["block_bits"]) for hit in hits if hit["evidence"]]
+    assert {hit["layout"]["order"] for hit in hits} == {"rows", "columns"}
+    analysis = client.post(f"/api/v1/images/{image}/analyze").json()
+    (hit,) = analysis["repeats"]
+    assert hit in hits
+    assert (hit["block_bits"], hit["part_count"], hit["content"]["kind"]) == (len(bits), 1, "text")
+    options = {"layout": hit["layout"], "offset": hit["offset"], "length": len(text)}
+    saved = client.post(f"/api/v1/images/{image}/raw/file", json=options).content
+    assert saved in text * 2
+    assert client.post("/api/v1/images/unknown/raw/search-repeats").status_code == 404
+
+    page = client.post("/api/v1/reports", json={"image_id": image, "format": "html"}).text
+    assert "<h3>Repeated bits</h3>" in page and "does not prove hidden data" in page
+    assert "<img src=x" not in page
+    figures = client.post("/api/v1/reports", json={"image_id": image, "format": "json"}).json()
+    (told,) = figures["repeats"]
+    assert told["block_bits"] == len(bits) and told["parts"] == hit["parts"]
+    assert told["holds"].startswith("readable text")
+
+
+def test_report_says_when_places_are_left_out(client):  # noqa: F811
+    pixels = picture(480, 640)
+    for start in range(0, 900_000, 20_011):
+        put(pixels, secret(250), start)
+    image = upload(client, png_bytes(pixels)).json()["id"]
+    page = client.post("/api/v1/reports", json={"image_id": image, "format": "html"}).text
+    assert "more places are not listed" in page

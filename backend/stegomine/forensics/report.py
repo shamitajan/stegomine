@@ -17,7 +17,7 @@ from .. import __version__
 from ..analysis.analyze import Analysis
 from ..analysis.colors import COLOR_METHOD
 from ..analysis.evidence import vocabulary
-from ..analysis.findings import NOTICE
+from ..analysis.findings import NOTICE, describe_repeat
 from ..analysis.layouts import describe_content, describe_layout
 from ..analysis.weighted import PLANES, WEIGHTED_METHOD
 from ..core import views
@@ -39,6 +39,7 @@ METHODS = [
     COLOR_METHOD,
     "Search for readable data in the first 512 bytes of common pixel layouts.",
     "Search for readable text at every later bit of common pixel layouts, by pairs of characters.",
+    "Search for equal rows of bits in planes 0 to 4, where the higher bits of the pixels differ.",
     "MSE and PSNR over all RGB values. SSIM with an 11 by 11 Gaussian window "
     "(Wang and others, 2004).",
 ]
@@ -119,6 +120,15 @@ def collect(
                 **asdict(item),
             }
             for item in analysis.texts
+        ],
+        "repeats": [
+            {
+                "description": describe_layout(item.layout),
+                "result": describe_repeat(item),
+                "holds": describe_content(item.content),
+                **asdict(item),
+            }
+            for item in analysis.repeats
         ],
         "transparency": asdict(analysis.transparency) if analysis.transparency else None,
         "pixel_note": analysis.pixel_note,
@@ -396,6 +406,36 @@ def to_html(data: ReportData) -> bytes:
                     ]
                     for item in facts["texts"]
                 ],
+            ),
+        ]
+    if facts["repeats"]:
+        sections += [
+            "<h3>Repeated bits</h3>",
+            "<p>The same bits are stored more than once. This does not prove hidden data.</p>",
+            table(
+                ["Layout", "Copies", "Content of one copy"],
+                [[item["description"], item["result"], item["holds"]] for item in facts["repeats"]],
+            ),
+            table(
+                ["Layout", "From column", "Row", "To column", "Row", "Copies"],
+                [
+                    [
+                        item["description"],
+                        part["column"],
+                        part["row"],
+                        part["end_column"],
+                        part["end_row"],
+                        f"{part['copies']:.1f}",
+                    ]
+                    for item in facts["repeats"]
+                    for part in item["parts"]
+                ],
+            ),
+            *(
+                f"<p>{escape(item['description'])}: {item['part_count'] - len(item['parts']):,} "
+                "more places are not listed.</p>"
+                for item in facts["repeats"]
+                if item["part_count"] > len(item["parts"])
             ),
         ]
     methods = "".join(f"<li>{escape(text)}</li>" for text in facts["methods"])

@@ -1,6 +1,6 @@
 import { Search } from 'lucide-react'
 import { useEffect, useState } from 'react'
-import { api, type Content, type Layout, type LayoutHit, type RawPreview, type TextHit } from '../api/client'
+import { api, type Content, type Layout, type LayoutHit, type RawPreview, type RepeatHit, type TextHit } from '../api/client'
 import { Button, Field, inputClass, Problem, Section, Segmented } from '../ui/controls'
 import { bytes, CHANNEL_NAMES, count } from '../ui/format'
 import { saveBlob } from '../ui/save'
@@ -55,7 +55,9 @@ function draftProblem(draft: Draft): string | null {
   return null
 }
 
-function fromHit(hit: LayoutHit): Draft {
+type Hit = LayoutHit | TextHit | RepeatHit
+
+function fromHit(hit: Hit): Draft {
   const { channels, planes, ...rest } = hit.layout
   const sorted = [...'RGBA'].filter((name) => channels.includes(name)).join('')
   return {
@@ -68,16 +70,20 @@ function fromHit(hit: LayoutHit): Draft {
     planes,
     highestFirst: planes.length < 2 || planes[0]! > planes[1]!,
     offset: String(hit.offset),
-    length: hit.content.length ? String(hit.content.length) : '',
+    length: 'parts' in hit
+      ? String(Math.ceil(hit.block_bits / 8))
+      : hit.content.length ? String(hit.content.length) : '',
   }
 }
 
-function summary(hits: (LayoutHit | TextHit)[]): string {
+function summary(hits: Hit[]): string {
+  const repeats = hits.filter((hit) => 'parts' in hit).length
   const texts = hits.filter((hit) => 'row' in hit).length
-  const starts = hits.length - texts
+  const starts = hits.length - texts - repeats
   return [
     starts && `${count(starts)} ${starts === 1 ? 'layout' : 'layouts'} with readable data.`,
     texts && `${count(texts)} ${texts === 1 ? 'text' : 'texts'} at another position.`,
+    repeats && `${count(repeats)} ${repeats === 1 ? 'place' : 'places'} with bits that are stored more than once.`,
   ].filter(Boolean).join(' ')
 }
 
@@ -91,10 +97,28 @@ function describe(content: Content): { title: string; text: string } {
   }[content.kind]
 }
 
+function times(copies: number): string {
+  return `${count(Math.round(copies * 10) / 10)} times`
+}
+
+function titleOf(hit: Hit): string {
+  if (!('parts' in hit)) return describe(hit.content).title
+  const size = hit.block_bits % 8 ? `${count(hit.block_bits)} bits` : bytes(hit.block_bits / 8)
+  return `Repeated bits: ${size}, ${times(hit.copies)}`
+}
+
+function placeOf(hit: Hit): string {
+  if ('row' in hit) return `, from column ${count(hit.column)} and row ${count(hit.row)}`
+  if (!('parts' in hit)) return ''
+  const first = hit.parts[0]!
+  const more = hit.part_count > 1 ? `, and in ${count(hit.part_count - 1)} more ${hit.part_count === 2 ? 'place' : 'places'}` : ''
+  return `, from column ${count(first.column)} and row ${count(first.row)} to column ${count(first.end_column)} and row ${count(first.end_row)}${more}`
+}
+
 /** Reads the bits of any layout as bytes, for data that other programs stored. */
 export function RawData({ state }: { state: Case }) {
   const image = state.images.suspect!.image
-  const [hits, setHits] = useState<(LayoutHit | TextHit)[] | null>(null)
+  const [hits, setHits] = useState<Hit[] | null>(null)
   const [searching, setSearching] = useState(false)
   const [draft, setDraft] = useState<Draft | null>(null)
   const [problem, setProblem] = useState<string | null>(null)
@@ -104,7 +128,8 @@ export function RawData({ state }: { state: Case }) {
     setProblem(null)
     try {
       const starts = await api.searchLayouts(image.id)
-      const found = [...starts, ...(await api.searchTexts(image.id))]
+      const texts = await api.searchTexts(image.id)
+      const found: Hit[] = [...starts, ...texts, ...(await api.searchRepeats(image.id))]
       setHits(found)
       if (found[0]) setDraft(fromHit(found[0]))
     } catch (error) {
@@ -125,7 +150,7 @@ export function RawData({ state }: { state: Case }) {
       {hits && (
         <div role="status">
           {hits.length === 0
-            ? 'No common layout starts with a known file type or holds readable text. Other layouts, scattered text and encrypted data are not found this way.'
+            ? 'No common layout starts with a known file type or holds readable text, and no repeated bits were found. Other layouts, scattered text and encrypted data are not found this way.'
             : summary(hits)}
         </div>
       )}
@@ -138,15 +163,20 @@ export function RawData({ state }: { state: Case }) {
                 className="w-full rounded border border-line-strong/60 bg-ground px-2.5 py-1.5 text-left hover:border-line-strong"
                 onClick={() => setDraft(fromHit(hit))}
               >
-                <span className="block font-medium">{describe(hit.content).title}</span>
+                <span className="block font-medium">{titleOf(hit)}</span>
                 <span className="block text-xs text-muted">
                   {hit.layout.channels}, {hit.layout.planes.length > 1 ? 'planes' : 'plane'} {hit.layout.planes.join(', ')}, {hit.layout.order}
-                  {'row' in hit && `, from column ${count(hit.column)} and row ${count(hit.row)}`}
+                  {placeOf(hit)}
                 </span>
               </button>
             </li>
           ))}
         </ul>
+      )}
+      {hits?.some((hit) => 'parts' in hit) && (
+        <p className="text-xs text-muted">
+          Repeated bits do not prove hidden data. Watermarks, copied parts and editing programs can leave them too.
+        </p>
       )}
       {draft ? (
         <Settings image={image} draft={draft} onChange={(next) => setDraft({ ...draft, ...next })} />

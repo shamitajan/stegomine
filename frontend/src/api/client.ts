@@ -207,6 +207,20 @@ export interface TextHit extends LayoutHit {
   row: number
 }
 
+/** Bits that are stored more than once. Columns and rows count from 0. */
+export interface RepeatHit {
+  layout: Layout
+  offset: number
+  block_bits: number
+  copies: number
+  /** At most 20 places. `part_count` counts all of them. */
+  parts: { column: number; row: number; end_column: number; end_row: number; copies: number }[]
+  part_count: number
+  share: number
+  evidence: number
+  content: Content
+}
+
 export interface RawRequest {
   layout: Layout & { seed: string | null }
   offset: number
@@ -248,6 +262,7 @@ export interface Analysis {
   metadata: Metadata
   layouts: LayoutHit[]
   texts: TextHit[]
+  repeats: RepeatHit[]
   transparency: Transparency | null
   /** Why the pixel tests give no result, or null when they apply. */
   pixel_note: string | null
@@ -492,6 +507,7 @@ export const api = {
 
   searchLayouts: (id: string) => postJson<LayoutHit[]>(`/images/${id}/raw/search`, {}),
   searchTexts: (id: string) => postJson<TextHit[]>(`/images/${id}/raw/search-text`, {}),
+  searchRepeats: (id: string) => postJson<RepeatHit[]>(`/images/${id}/raw/search-repeats`, {}),
 
   rawPreview: (id: string, options: RawRequest, signal: AbortSignal) =>
     postJson<RawPreview>(`/images/${id}/raw/preview`, options, signal),

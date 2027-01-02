@@ -10,6 +10,7 @@ from .colors import ColorCheck, check_colors
 from .findings import PALETTE_NOTE, Finding, Summary, interpret, summarize
 from .layouts import LayoutHit, search
 from .metadata import Metadata, inspect
+from .repeats import RepeatHit, search_repeats
 from .statistics import ChannelStatistics, measure
 from .text_search import TextHit, search_text, stored_payloads
 from .transparency import Transparency, measure_transparency
@@ -30,6 +31,8 @@ class Analysis:
     """Readable data at the start of a layout."""
     texts: tuple[TextHit, ...]
     """Readable text that starts anywhere else."""
+    repeats: tuple[RepeatHit, ...]
+    """Bits that are stored more than once, read by rows."""
 
 
 def analyze(image: LoadedImage) -> Analysis:
@@ -39,10 +42,19 @@ def analyze(image: LoadedImage) -> Analysis:
     detection = detect(image.rgb)
     layouts = search(image)
     texts = search_text(image, layouts, stored_payloads(detection))
+    repeats = search_repeats(image)
     transparency = measure_transparency(image)
     palette = image.has_palette
     findings = interpret(
-        channels, colors, metadata, detection, layouts, transparency, texts, palette=palette
+        channels,
+        colors,
+        metadata,
+        detection,
+        layouts,
+        transparency,
+        texts,
+        repeats,
+        palette=palette,
     )
     return Analysis(
         channels=channels,
@@ -55,4 +67,5 @@ def analyze(image: LoadedImage) -> Analysis:
         pixel_note=PALETTE_NOTE if palette else None,
         layouts=layouts,
         texts=texts,
+        repeats=repeats,
     )

@@ -404,6 +404,7 @@ class AnalysisOut(BaseModel):
     pixel_note: str | None = Field(description="Why the pixel tests give no result.")
     layouts: list[LayoutHitOut] = Field(description="Readable data in common layouts.")
     texts: list[TextHitOut] = Field(description="Readable text at other positions.")
+    repeats: list[RepeatHitOut] = Field(description="Bits that are stored more than once.")
     vocabulary: VocabularyOut = Field(description="Names of the levels and kinds of evidence.")
 
     @classmethod
@@ -420,6 +421,7 @@ class AnalysisOut(BaseModel):
             pixel_note=analysis.pixel_note,
             layouts=[LayoutHitOut.model_validate(item) for item in analysis.layouts],
             texts=[TextHitOut.model_validate(item) for item in analysis.texts],
+            repeats=[RepeatHitOut.model_validate(item) for item in analysis.repeats],
             metadata=MetadataOut.model_validate(analysis.metadata),
             detection=DetectionOut.of(analysis.detection),
             vocabulary=VocabularyOut.current(),
@@ -599,6 +601,26 @@ class LayoutHitOut(Out):
 class TextHitOut(LayoutHitOut):
     column: int = Field(description="The pixel with the first bit, from 0.")
     row: int
+
+
+class RepeatPartOut(Out):
+    column: int = Field(description="The pixel with the first bit, from 0.")
+    row: int
+    end_column: int = Field(description="The pixel with the last bit.")
+    end_row: int
+    copies: float
+
+
+class RepeatHitOut(Out):
+    layout: LayoutOut
+    offset: int
+    block_bits: int = Field(description="Length of one copy.")
+    copies: float
+    parts: list[RepeatPartOut] = Field(description="Where the copies are, at most 20 places.")
+    part_count: int = Field(description="All places, also those that are not listed.")
+    share: float = Field(description="Share of the bits of this layout that the copies fill.")
+    evidence: float = Field(description="Strength in bits. 100 are needed.")
+    content: ContentOut = Field(description="What one copy holds.")
 
 
 class RawIn(BaseModel):
