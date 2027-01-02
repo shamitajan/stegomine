@@ -55,6 +55,7 @@ def analyze(image: LoadedImage) -> Analysis:
         texts,
         repeats,
         palette=palette,
+        rgb=image.rgb,
     )
     return Analysis(
         channels=channels,

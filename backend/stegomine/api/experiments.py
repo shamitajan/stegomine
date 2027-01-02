@@ -69,7 +69,10 @@ def start(
         ),
         channels=analysis.channels,
         findings=statistical_findings(
-            analysis.channels, analysis.colors, palette=source.image.has_palette
+            analysis.channels,
+            analysis.colors,
+            source.image.rgb,
+            palette=source.image.has_palette,
         ),
     )
     return schemas.ExperimentOut.of(experiment)

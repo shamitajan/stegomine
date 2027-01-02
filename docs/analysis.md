@@ -174,7 +174,7 @@ or retouching single pixels has the same effect.
 
 ## When the picture speaks against an alarm
 
-Texture, drawing programs and noise can raise the estimates above without hidden data. Three checks compare
+Texture, drawing programs and noise can raise the estimates above without hidden data. Several checks compare
 an alarm of these four tests with the picture itself. An alarm that they contradict becomes **Mixed signals**,
 and the finding names the reason.
 
@@ -189,6 +189,33 @@ and the finding names the reason.
 
 The price: data is reported only as mixed signals when a program avoided the areas of one color, or chose only
 colors that JPEG can produce. A few pictures with small payloads also change from an alarm to mixed signals.
+
+### Pixels with the same surroundings
+
+Hidden data replaces bits by others that do not follow from the picture. So pixels that agree in everything else must
+then often differ in the suspicious bit: in half of all pairs when every bit was replaced, and less often for less data.
+STEGOMINE checks this for each plane and channel that an alarm names (`surroundings.py`). It only looks at pictures with
+an alarm, and can only weaken it.
+
+1. **A filled plane:** the higher bits of a pixel decide the suspicious bit everywhere, without one exception. This is so
+   in pictures that were stored with 16-bit color, where the lowest bits are a copy of the highest ones. No data is there.
+   When data in order is reported in such rows, but the plane has exceptions in other rows, the alarm stays.
+2. **A filled plane with exceptions:** in one of the other three low planes fewer than 0.1% of the pairs differ. Something
+   changed bits after the plane was filled, or data lies next to a filled plane, so the alarm stays as it is.
+3. **The comparison:** pixels are grouped by their own higher bits, by those of the 8 pixels around them, and by both
+   and the place in a 4 by 4 pattern. An alarm is contradicted when the pixels of a group differ in less than 40% of the
+   pairs that the estimated amount of data requires. It is not used when 256 or fewer colors remain without the
+   suspicious planes.
+4. **Ordered dithering:** the lowest plane that holds the picture looks random after such a reduction of colors, but the
+   place in a pattern of 8 by 8 pixels decides part of it.
+
+An alarm stays when the rest of its planes and channels still meets the rule of its test. The finding then names what was
+not counted. Otherwise it becomes mixed signals. The chi-square test and the sample pair analysis still need two channels,
+but one is enough when the planes of all others are filled and so cannot hold data.
+
+**Limits.** Data in the lowest stored plane of a picture with ordered dithering cannot be told apart from the dithering.
+Large places are read in blocks of rows, about 1 megapixel in all. The checks do not touch the searches for readable
+text and repeated bits, and not the test for colors that JPEG cannot produce.
 
 ### Estimates for higher bit planes (experimental)
 

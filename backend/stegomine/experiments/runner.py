@@ -58,7 +58,7 @@ def run(rgb: np.ndarray, payload: Payload, settings: EmbedSettings, seed: bytes 
         capacity_bytes=available.maximum,
         quality=compare(rgb, stego),
         channels=channels,
-        findings=statistical_findings(channels, check_colors(stego)),
+        findings=statistical_findings(channels, check_colors(stego), stego),
         recovered=recovered,
         embed_ms=(embedded - started) * 1000,
         extract_ms=(extracted - searched) * 1000,

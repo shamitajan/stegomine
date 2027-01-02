@@ -11,6 +11,8 @@ from collections.abc import Iterable
 from dataclasses import dataclass, replace
 from itertools import combinations
 
+import numpy as np
+
 from ..stego.engine import Detection
 from .colors import ColorCheck, Run
 from .content import Extra
@@ -32,6 +34,7 @@ from .rates import RATES
 from .repeats import RepeatHit
 from .statistics import ChannelStatistics
 from .structure import LARGE_BYTES, PixelData, SectionNote
+from .surroundings import Picture, Reason, Spot
 from .text_search import TextHit
 from .transparency import Transparency
 from .weighted import PLANES, Stretch, WeightedPlane, contradicts
@@ -43,6 +46,7 @@ PAIRS_TITLE = "Estimated LSB replacement (sample pairs)"
 COLORS_TITLE = "Colors that JPEG cannot produce"
 REPEATED_TITLE = "Repeated bits"
 FLAT_AREAS, FEW_COLORS = "Areas of one color", "Number of different colors"
+SAME_SURROUNDINGS, DITHERING = "Pixels with the same surroundings", "Ordered dithering"
 
 CHI_THRESHOLD = 0.95
 # The pair estimate is less precise for small images, so they need a higher value.
@@ -876,10 +880,131 @@ def _with_evidence(
     )
 
 
+CHECKED = ("replaced_bits", "data_in_order", "chi_square", "sample_pairs")
+AGAINST: dict[Reason, tuple[str, str]] = {
+    "filled": (SAME_SURROUNDINGS, "the higher bits of each pixel decide the bits there"),
+    "same": (SAME_SURROUNDINGS, "pixels with the same surroundings have the same bits there"),
+    "dithering": (DITHERING, "the bits there follow a dithering pattern"),
+}
+
+
+def _spots(
+    finding: Finding, channels: tuple[ChannelStatistics, ...], height: int
+) -> dict[tuple[int, str], Spot]:
+    """Every channel and plane that an alarm names, with the share of bits it takes as replaced."""
+    spots = {}
+    for place in finding.places or (Place(0, tuple(item.channel for item in channels)),):
+        rows = None
+        if place.start is not None:
+            rows = round(place.start * height), round(place.end * height)
+        for index, item in enumerate(channels):
+            if item.channel not in place.channels:
+                continue
+            plane = item.weighted.planes[place.plane]
+            share = plane.estimate
+            if finding.id == "data_in_order":
+                share = plane.stretch.inside
+            elif finding.id == "sample_pairs":
+                share = item.sample_pair_estimate
+            elif finding.id == "chi_square":
+                reach = [p.portion for p in item.chi_square if (p.p_value or 0) > CHI_THRESHOLD]
+                share = max(reach, default=0.0)
+            share = min(1.0, max(0.0, share or 0.0))
+            spots[place.plane, item.channel] = Spot(place.plane, index, share, rows)
+    return spots
+
+
+def _enough(
+    finding: Finding,
+    plane: int,
+    left: list[str],
+    channels: tuple[ChannelStatistics, ...],
+    filled: bool,
+) -> bool:
+    """Whether the channels that nothing contradicts still carry the alarm of this plane.
+
+    `filled` says that no bit of the other channels can be data, as the higher bits decide all.
+    """
+    if finding.id == "data_in_order":
+        return bool(left)
+    if finding.id in ("chi_square", "sample_pairs") and filled:
+        return bool(left)
+    if len(left) >= 2 or finding.id != "replaced_bits" or not left:
+        return len(left) >= 2
+    result = next(item for item in channels if item.channel == left[0]).weighted.planes[plane]
+    return plane < ONE_CHANNEL_PLANES and _everywhere(result) > ONE_CHANNEL * _limit(result)
+
+
+def _filled(reasons: dict[tuple[int, str], Reason], place: Place, left: list[str]) -> bool:
+    gone = [name for name in place.channels if name not in left]
+    return all(reasons[place.plane, name] == "filled" for name in gone)
+
+
+def _against_the_picture(
+    findings: list[Finding], channels: tuple[ChannelStatistics, ...], rgb: np.ndarray
+) -> list[Finding]:
+    """Withdraw the alarms, or parts of them, that the picture itself speaks against."""
+    checked = {
+        item.id: _spots(item, channels, len(rgb))
+        for item in findings
+        if item.id in CHECKED and item.level == "anomaly"
+    }
+    if not checked:
+        return findings
+    picture = Picture(rgb, [spot for spots in checked.values() for spot in spots.values()])
+    return [
+        _weakened(item, checked[item.id], picture, channels) if item.id in checked else item
+        for item in findings
+    ]
+
+
+def _weakened(
+    finding: Finding,
+    spots: dict[tuple[int, str], Spot],
+    picture: Picture,
+    channels: tuple[ChannelStatistics, ...],
+) -> Finding:
+    reasons = {key: reason for key, spot in spots.items() if (reason := picture.reason(spot))}
+    if not reasons:
+        return finding
+    places, gone = [], []
+    for place in finding.places or (Place(0, tuple(name for _, name in spots)),):
+        left = [name for name in place.channels if (place.plane, name) not in reasons]
+        if len(left) == len(place.channels):
+            places.append(place)
+        elif _enough(finding, place.plane, left, channels, _filled(reasons, place, left)):
+            places.append(replace(place, channels=tuple(left)))
+            gone.append((place, [name for name in place.channels if name not in left]))
+        else:
+            gone.append((place, list(place.channels)))
+    used = [reason for reason in AGAINST if reason in reasons.values()]
+    why = " and ".join(AGAINST[reason][1] for reason in used)
+    names = tuple(dict.fromkeys(AGAINST[reason][0] for reason in used))
+    if places:
+        # The alarm stays, and the text says which part of it no longer counts.
+        parts = "; ".join(f"plane {place.plane} in {_names(names)}" for place, names in gone)
+        measured = f"{finding.measured}. Not counted: {parts}, because {why}"
+        return replace(finding, measured=measured, places=tuple(places) if finding.places else ())
+    return replace(
+        finding,
+        level="mixed",
+        measured=f"{finding.measured}, but {why}",
+        places=(),
+        contradicted_by=(*finding.contradicted_by, *names),
+    )
+
+
 def statistical_findings(
-    channels: tuple[ChannelStatistics, ...], colors: ColorCheck, *, palette: bool = False
+    channels: tuple[ChannelStatistics, ...],
+    colors: ColorCheck,
+    rgb: np.ndarray | None = None,
+    *,
+    palette: bool = False,
 ) -> tuple[Finding, ...]:
-    """The findings that depend only on the pixels."""
+    """The findings that depend only on the pixels.
+
+    With the picture itself, every alarm is also checked against the surroundings of its pixels.
+    """
     if palette:
         return _palette_findings()
     replaced, order = _replaced_bits(channels), _data_in_order(channels)
@@ -900,6 +1025,8 @@ def statistical_findings(
     if jpeg.level == "ordinary" and colors.checked >= colors.pixels / 2:
         note = "but the picture has no colors that such changes would create in a JPEG picture"
         findings = [_withdrawn(item, note, COLORS_TITLE) for item in findings]
+    if rgb is not None:
+        findings = _against_the_picture(findings, channels, rgb)
     return _with_evidence((*findings, jpeg), channels, colors.pixels)
 
 
@@ -914,10 +1041,11 @@ def interpret(
     repeats: tuple[RepeatHit, ...] = (),
     *,
     palette: bool = False,
+    rgb: np.ndarray | None = None,
 ) -> tuple[Finding, ...]:
     payload = _payload(detection)
     others = [
-        *statistical_findings(channels, colors, palette=palette),
+        *statistical_findings(channels, colors, rgb, palette=palette),
         readable_layouts(layouts),
         text_elsewhere(texts),
         repeated_bits(repeats, palette=palette),
