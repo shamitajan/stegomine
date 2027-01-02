@@ -13,6 +13,7 @@ from .repeats import (
     APART,
     CASES,
     COPIES,
+    EVEN,
     NATURAL,
     OLDER,
     PLACE,
@@ -64,7 +65,7 @@ def _core(case: Repeated) -> bool:
 
 
 def _length(row: Row, find: dict[str, Any]) -> bool:
-    slack = NEARBY if CASES[row["case"]].spread == APART else 0
+    slack = NEARBY if CASES[row["case"]].spread in (APART, EVEN) else 0
     return abs(find["bits"] - row["bits"]) <= slack
 
 

@@ -38,6 +38,7 @@ VIEWS = (
     View("textures, tiled", "textures", HALF_MEGAPIXEL, change="tiled"),
 )
 FIRST, START, APART, GROUPS = "from the first pixel", "random start", "separate copies", "two parts"
+EVEN = "copies at regular distances"
 RANDOM = "random"
 TEXT_SETS = {"validation-4": "validation-4", "validation-5": "validation-4"}
 """Every other set only serves for development and takes the texts of `tuning`."""
@@ -96,6 +97,7 @@ CASES = (
         Repeated(WAY, 500, share=0.30, way=way)
         for way in ("LSB matching", "columns", "0.1% damaged", "1% damaged", "every second value")
     ),
+    Repeated(SPREAD, 500, 16, spread=EVEN),
 )
 OLDER = tuple(number for number, case in enumerate(HIDDEN) if case.kind == "repeated")
 """The cases of `evaluate`, which were also measured with 1.5.0."""
@@ -179,13 +181,15 @@ def hide_repeated(
     length = -(-used // per_value)
     if length > len(places) or used < 2 * len(bits):
         return None
-    parts = {APART: case.copies, GROUPS: 2}.get(case.spread, 1)
+    parts = {APART: case.copies, EVEN: case.copies, GROUPS: 2}.get(case.spread, 1)
     size = length // parts
     free = len(places) - size * parts
     if parts > 1 and free < parts:
         return None
     if case.spread == FIRST:
         starts = [0]
+    elif case.spread == EVEN:
+        starts = [number * (len(places) // parts) for number in range(parts)]
     else:
         gaps = np.sort(chance.integers(0, free + 1, parts))
         starts = [int(gap) + number * size for number, gap in enumerate(gaps)]

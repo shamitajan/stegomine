@@ -5,7 +5,7 @@ import pytest
 from conftest import photo
 
 from tools.benchmark import catalog, repeats
-from tools.benchmark.repeats import APART, CASES, GROUPS, NATURAL, hide_repeated, natural
+from tools.benchmark.repeats import APART, CASES, EVEN, GROUPS, NATURAL, hide_repeated, natural
 from tools.benchmark.repeats_report import DETAILS, render, right
 
 SHA = "ab" * 32
@@ -21,7 +21,7 @@ def test_each_case_changes_only_its_bits_and_says_where(case):
     block = _block(case)
     after, spans = hide_repeated(before, case, SHA, block)
     assert np.array_equal(after, hide_repeated(before, case, SHA, block)[0])
-    assert len(spans) == {APART: case.copies, GROUPS: 2}.get(case.spread, 1)
+    assert len(spans) == {APART: case.copies, EVEN: case.copies, GROUPS: 2}.get(case.spread, 1)
     if case.way == "LSB matching":
         assert np.abs(after.astype(int) - before).max() == 1
     else:
