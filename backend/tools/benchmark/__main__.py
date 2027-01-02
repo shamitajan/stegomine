@@ -68,6 +68,16 @@ def main() -> None:
     again.add_argument("--workers", type=int)
     again.add_argument("--limit", type=float, help="another limit for the evidence")
     again.add_argument("--searches", action="store_true", help="without the pixel tests")
+    false = commands.add_parser("alarms", help="false alarms and genuine finds of the pixel tests")
+    false.add_argument("folder", type=Path)
+    false.add_argument("--set", choices=catalog.SETS, action="append", required=True)
+    false.add_argument("--output", type=Path, required=True)
+    false.add_argument("--workers", type=int)
+    both = commands.add_parser("compare-alarms", help="two saved results of `alarms`")
+    both.add_argument("old", type=Path)
+    both.add_argument("new", type=Path)
+    gather = commands.add_parser("collect", help="choose validation-6 by its fixed rules, once")
+    gather.add_argument("folder", type=Path)
     checked = commands.add_parser("audit", help="check that the sets have nothing in common")
     checked.add_argument("folder", type=Path)
     checked.add_argument("--set", choices=catalog.SETS, action="append", help="compare this set")
@@ -133,6 +143,18 @@ def main() -> None:
             not options.searches,
             options.limit,
         )
+    elif options.command == "alarms":
+        from . import alarms
+
+        alarms.run(options.folder, options.set, options.output, options.workers)
+    elif options.command == "compare-alarms":
+        from .alarms import compare
+
+        print(compare(*(run.read(path)[1] for path in (options.old, options.new))))
+    elif options.command == "collect":
+        from . import collect
+
+        collect.collect(options.folder)
     elif options.command == "audit":
         from . import audit
 
